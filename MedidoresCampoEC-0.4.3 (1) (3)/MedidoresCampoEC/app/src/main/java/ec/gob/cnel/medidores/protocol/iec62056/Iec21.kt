@@ -208,10 +208,18 @@ object Iec21 {
      * Rechaza explícitamente tramas sin STX/ETX/BCC o con BCC inválido.
      */
     fun parseReadResponse(bytes: ByteArray): ReadResponse {
-        val stxIndex = bytes.indexOf(STX)
         val etxIndex = bytes.indexOf(ETX)
-        require(stxIndex >= 0 && etxIndex > stxIndex && etxIndex + 1 < bytes.size) {
+        require(etxIndex >= 0 && etxIndex + 1 < bytes.size) {
             "Trama R1 incompleta o mal formada: ${toHex(bytes)}"
+        }
+
+        // Algunos medidores (p. ej. la traza JNM recibida) anteponen una
+        // cabecera binaria que también contiene STX. La trama OBIS real es
+        // el último STX anterior al ETX; calcular desde el primer STX produce
+        // un BCC falso (0x3F en lugar del 0x02 recibido).
+        val stxIndex = (0..etxIndex).lastOrNull { bytes[it] == STX } ?: -1
+        require(stxIndex >= 0 && etxIndex > stxIndex) {
+            "Trama R1 sin bloque STX/ETX válido: ${toHex(bytes)}"
         }
 
         val frameSlice = bytes.copyOfRange(stxIndex, etxIndex + 2)
