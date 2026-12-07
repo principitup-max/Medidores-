@@ -42,7 +42,7 @@ class MeterSessionManagerTest {
 
     @Test
     fun `escritura de reloj verificada no restaura`() {
-        val t = FakeTransport(mutableListOf(ID_LINE, r1("14:25:00"), ACK, r1("14:30:00")))
+        val t = FakeTransport(mutableListOf(ID_LINE, ACK, r1("14:25:00"), ACK, r1("14:30:00")))
         val out = runBlocking {
             MeterSessionManager(t).runControlledClockWrite("1002009425", "0.9.1", "14:30:00", confirmed = true)
         }
@@ -53,8 +53,8 @@ class MeterSessionManagerTest {
 
     @Test
     fun `si el medidor rechaza W1 se restaura el respaldo`() {
-        // ID, respaldo, NAK a W1, relectura (sigue igual), ACK de restauración, relectura del respaldo
-        val t = FakeTransport(mutableListOf(ID_LINE, r1("14:25:00"), NAK, r1("14:25:00"), ACK, r1("14:25:00")))
+        // ID, ACK modo C, respaldo, NAK a W1, relectura (sigue igual), ACK de restauración, relectura del respaldo
+        val t = FakeTransport(mutableListOf(ID_LINE, ACK, r1("14:25:00"), NAK, r1("14:25:00"), ACK, r1("14:25:00")))
         val out = runBlocking {
             MeterSessionManager(t).runControlledClockWrite("1002009425", "0.9.1", "14:30:00", confirmed = true)
         }
@@ -110,7 +110,7 @@ class MeterSessionManagerTest {
     @Test
     fun `reset de laboratorio verificado en 0`() {
         LabPolicy.enabled = true
-        val t = FakeTransport(mutableListOf(ID_LINE, r1("00045821"), ACK, r1("00000000")))
+        val t = FakeTransport(mutableListOf(ID_LINE, ACK, r1("00045821"), ACK, r1("00000000")))
         val out = runBlocking {
             MeterSessionManager(t).runLabReset("1002009425", "1.8.0", LabPolicy.RESET_PHRASE)
         }
