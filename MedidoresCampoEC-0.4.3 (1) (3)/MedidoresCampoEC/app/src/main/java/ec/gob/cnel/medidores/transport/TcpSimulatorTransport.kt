@@ -41,11 +41,13 @@ class TcpSimulatorTransport(
             if (count <= 0) ByteArray(0) else buffer.copyOf(count)
         }
 
-    override suspend fun close() = withContext(Dispatchers.IO) {
+    override suspend fun close() {
+    withContext(Dispatchers.IO) {
         try {
             socket?.close()
         } finally {
             socket = null
         }
     }
+}
 }
