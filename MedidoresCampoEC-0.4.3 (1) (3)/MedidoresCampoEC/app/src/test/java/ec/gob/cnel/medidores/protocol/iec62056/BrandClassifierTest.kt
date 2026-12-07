@@ -1,0 +1,18 @@
+package ec.gob.cnel.medidores.protocol.iec62056
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+class BrandClassifierTest {
+
+    @Test
+    fun `clasifica prefijos de marca segun tabla 2_3`() {
+        assertEquals(BrandClassifier.Brand.NINGBO, BrandClassifier.classifyLine("/JNM109F-V1").brand)
+        assertEquals(BrandClassifier.Brand.XLE, BrandClassifier.classifyLine("/XLE5DDS311-7V4.1").brand)
+        assertEquals(BrandClassifier.Brand.SUNRISE, BrandClassifier.classifyLine("/SUN5ABC").brand)
+        assertEquals(BrandClassifier.Brand.WASION, BrandClassifier.classifyLine("/WSE5M100").brand)
+        assertEquals(BrandClassifier.Brand.SANXING, BrandClassifier.classifyLine("/AUX5SX100").brand)
+        assertEquals(BrandClassifier.Brand.JIANAN, BrandClassifier.classifyBytes(byteArrayOf(0x15)).brand)
+        assertEquals(BrandClassifier.Brand.UNKNOWN, BrandClassifier.classifyLine("/ZZZ123").brand)
+    }
+}

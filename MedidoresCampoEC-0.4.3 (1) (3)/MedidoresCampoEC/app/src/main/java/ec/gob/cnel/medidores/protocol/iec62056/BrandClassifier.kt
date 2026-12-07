@@ -1,0 +1,107 @@
+package ec.gob.cnel.medidores.protocol.iec62056
+
+/**
+ * Clasificador de marca según análisis de NBJN AMR (Sección 2.3 y NBJN_AMR_seleccion_de_marca).
+ * La app no selecciona manualmente la marca: clasifica la respuesta del medidor.
+ */
+object BrandClassifier {
+
+    enum class Brand(
+        val label: String,
+        val internalCode: Int?,
+        val evidence: VerificationStatus,
+    ) {
+        NINGBO("NINGBO", 1, VerificationStatus.CONFIRMED_CODE),
+        XLE("X (XLE)", 2, VerificationStatus.CONFIRMED_TRACE),
+        SUNRISE("SUNRISE", 3, VerificationStatus.CONFIRMED_CODE),
+        WASION("WASION", 5, VerificationStatus.CONFIRMED_CODE),
+        SANXING("SANXING", 7, VerificationStatus.PENDING_HARDWARE),
+        JIANAN("JIANAN", 1, VerificationStatus.PENDING_HARDWARE),
+        UNKNOWN("Desconocida", null, VerificationStatus.UNCLASSIFIED),
+    }
+
+    enum class VerificationStatus {
+        CONFIRMED_TRACE,
+        CONFIRMED_CODE,
+        PENDING_HARDWARE,
+        UNCLASSIFIED,
+    }
+
+    data class JnmSubtype(
+        val rawSuffix: String,
+        val code: Int,
+        val probableModel: String,
+    )
+
+    data class BrandResult(
+        val brand: Brand,
+        val jnmSubtype: JnmSubtype? = null,
+        val note: String = "",
+    )
+
+    fun classifyBytes(bytes: ByteArray): BrandResult {
+        if (bytes.isEmpty()) {
+            return BrandResult(Brand.UNKNOWN, note = "Respuesta vacía")
+        }
+        if (bytes[0] == Iec21.NAK) {
+            return BrandResult(
+                brand = Brand.JIANAN,
+                note = "Detectado byte 0x15 (código 1 compartido con NINGBO; pendiente verificar en hardware).",
+            )
+        }
+        val firstLine = bytes.toString(Charsets.US_ASCII)
+            .lineSequence()
+            .firstOrNull()
+            ?.trimEnd('\r', '\n')
+            ?: ""
+        return classifyLine(firstLine)
+    }
+
+    fun classifyLine(firstLine: String): BrandResult {
+        val line = firstLine.trimEnd('\r', '\n')
+        return when {
+            line.startsWith("/JNM") -> BrandResult(
+                brand = Brand.NINGBO,
+                jnmSubtype = parseJnmSubtype(line.removePrefix("/JNM")),
+                note = "Prefijo /JNM confirmado en código NBJN.",
+            )
+            line.startsWith("/XLE") -> BrandResult(
+                brand = Brand.XLE,
+                note = "Prefijo /XLE confirmado en código y traza real (/XLE5DDS311-7V4.1).",
+            )
+            line.startsWith("/SUN") -> BrandResult(
+                brand = Brand.SUNRISE,
+                note = "Prefijo /SUN confirmado en código NBJN.",
+            )
+            line.startsWith("/WSE") -> BrandResult(
+                brand = Brand.WASION,
+                note = "Prefijo /WSE confirmado en código NBJN.",
+            )
+            line.startsWith("/AUX") -> BrandResult(
+                brand = Brand.SANXING,
+                note = "Prefijo /AUX [Indicio]: pendiente verificar con medidor SANXING físico.",
+            )
+            else -> BrandResult(
+                brand = Brand.UNKNOWN,
+                note = "Prefijo no reconocido en tabla NBJN.",
+            )
+        }
+    }
+
+    /**
+     * Subtipo JNM tras /JNM [Indicio]:
+     * B->3, C->4 (C2->9), D->5, F->6, BR->8, otro->2.
+     */
+    private fun parseJnmSubtype(suffix: String): JnmSubtype {
+        val upper = suffix.uppercase()
+        return when {
+            upper.contains("C2") -> JnmSubtype(suffix, 9, "109C2 [Indicio]")
+            upper.contains("BR") -> JnmSubtype(suffix, 8, "105BR [Indicio]")
+            upper.contains("B") -> JnmSubtype(suffix, 3, "109B / 109D [Indicio]")
+            upper.contains("C") -> JnmSubtype(suffix, 4, "109C1 / EEQ [Indicio]")
+            upper.contains("D") -> JnmSubtype(suffix, 5, "109D [Indicio]")
+            upper.contains("F") -> JnmSubtype(suffix, 6, "109F [Indicio]")
+            else -> JnmSubtype(suffix, 2, "genérico [Indicio]")
+        }
+    }
+}
