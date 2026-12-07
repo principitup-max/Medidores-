@@ -6,6 +6,15 @@ import org.junit.jupiter.api.Test
 class BrandClassifierTest {
 
     @Test
+    fun `clasifica JNM con espacios iniciales de la respuesta recibida`() {
+        val bytes = "  /JNM6 JN109F1V1.06\r\n".toByteArray(Charsets.US_ASCII)
+        val result = BrandClassifier.classifyBytes(bytes)
+
+        assertEquals(BrandClassifier.Brand.NINGBO, result.brand)
+        assertEquals(6, result.jnmSubtype?.code)
+    }
+
+    @Test
     fun `clasifica prefijos de marca segun tabla 2_3`() {
         assertEquals(BrandClassifier.Brand.NINGBO, BrandClassifier.classifyLine("/JNM109F-V1").brand)
         assertEquals(BrandClassifier.Brand.XLE, BrandClassifier.classifyLine("/XLE5DDS311-7V4.1").brand)
