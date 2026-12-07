@@ -57,6 +57,24 @@ class Iec21Test {
     }
 
     @Test
+    fun `parsea respuesta R1 JNM con cabecera y segundo STX reales`() {
+        val rx = Iec21.fromHex(
+            "02 02 50 06 42 29 02 28 30 30 30 30 30 30 30 30 29 03 02"
+        )
+
+        val parsed = Iec21.parseReadResponse(rx)
+
+        assertEquals("00000000", parsed.value)
+        assertEquals(0x02.toByte(), parsed.receivedBcc)
+        assertEquals(0x02.toByte(), parsed.computedBcc)
+        assertTrue(parsed.bccValid)
+        assertArrayEquals(
+            Iec21.fromHex("02 28 30 30 30 30 30 30 30 30 29 03 02"),
+            parsed.rawBytes
+        )
+    }
+
+    @Test
     fun `rechaza lectura R1 cuando el BCC es incorrecto`() {
         val corrupted = Iec21.fromHex("02 28 30 30 30 31 32 37 33 38 29 03 FF")
         assertFalse(Iec21.verifyBcc(corrupted))
