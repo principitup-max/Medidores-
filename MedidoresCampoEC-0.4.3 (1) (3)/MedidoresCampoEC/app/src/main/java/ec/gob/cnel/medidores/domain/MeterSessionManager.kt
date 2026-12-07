@@ -144,7 +144,7 @@ class MeterSessionManager(
     }
 
     /**
-     * Secuencia común: identificación → respaldo → W1 → relectura → restaurar si no verifica → B0.
+     * Secuencia común: identificación → ACK modo C (si aplica) → respaldo → W1 → relectura → restaurar si no verifica → B0.
      * Si algo falla antes de W1, no se escribe nada en el medidor.
      */
     private suspend fun verifiedWrite(
@@ -160,7 +160,14 @@ class MeterSessionManager(
 
         transport.open(config)
         try {
-            identify(meterId, config, log)
+            val identified = identify(meterId, config, log)
+
+            // Trama ACK de modo C tras identificar (XLE y NINGBO), igual que en lectura.
+            if (BrandProfiles.of(identified.brandClassification.brand)?.needsModeAck == true) {
+                runCatching {
+                    sendAndRead(Iec21.MODE_C_ACK, "ACK modo C (0 6 1)", config, 256, 1, log) { true }
+                }
+            }
 
             // Respaldo previo. Sin respaldo válido no se escribe.
             val backupValue = readObis(obis, config, log).value
