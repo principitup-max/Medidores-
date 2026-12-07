@@ -52,13 +52,13 @@ object BrandClassifier {
         val firstLine = bytes.toString(Charsets.US_ASCII)
             .lineSequence()
             .firstOrNull()
-            ?.trimEnd('\r', '\n')
+            ?.trim()
             ?: ""
         return classifyLine(firstLine)
     }
 
     fun classifyLine(firstLine: String): BrandResult {
-        val line = firstLine.trimEnd('\r', '\n')
+        val line = firstLine.trim()
         return when {
             line.startsWith("/JNM") -> BrandResult(
                 brand = Brand.NINGBO,
