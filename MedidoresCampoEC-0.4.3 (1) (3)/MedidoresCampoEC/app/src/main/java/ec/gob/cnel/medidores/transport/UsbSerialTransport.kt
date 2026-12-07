@@ -146,11 +146,13 @@ class UsbSerialTransport(
             if (count <= 0) ByteArray(0) else buffer.copyOf(count)
         }
 
-    override suspend fun close() = withContext(Dispatchers.IO) {
+    override suspend fun close() {
+    withContext(Dispatchers.IO) {
         try {
             port?.close()
         } finally {
             port = null
         }
     }
+}
 }
