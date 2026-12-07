@@ -59,7 +59,7 @@ object Iec21 {
         require(bytes.isNotEmpty()) { "Respuesta de identificación vacía." }
 
         val brand = BrandClassifier.classifyBytes(bytes)
-        val rawLine = bytes.toString(Charsets.US_ASCII).trimEnd('\r', '\n')
+        val rawLine = bytes.toString(Charsets.US_ASCII).trim()
 
         if (bytes.size == 1 && bytes[0] == NAK) {
             return IdentificationResponse(
@@ -77,7 +77,7 @@ object Iec21 {
 
         val mfg = rawLine.substring(1, 4)
         val baudChar = rawLine.getOrNull(4)
-        val model = if (rawLine.length > 5) rawLine.substring(5) else ""
+        val model = if (rawLine.length > 5) rawLine.substring(5).trim() else ""
 
         return IdentificationResponse(
             rawLine = rawLine,
