@@ -18,6 +18,21 @@ class Iec21Test {
     }
 
     @Test
+    fun `parsea identificacion JNM real con espacios iniciales`() {
+        val responseBytes = Iec21.fromHex(
+            "20 20 2F 4A 4E 4D 36 20 4A 4E 31 30 39 46 31 56 31 2E 30 36 0D 0A"
+        )
+        val parsed = Iec21.parseIdentificationResponse(responseBytes)
+
+        assertEquals("/JNM6 JN109F1V1.06", parsed.rawLine)
+        assertEquals("JNM", parsed.manufacturerCode)
+        assertEquals('6', parsed.baudRateChar)
+        assertEquals("JN109F1V1.06", parsed.meterModel)
+        assertEquals(BrandClassifier.Brand.NINGBO, parsed.brandClassification.brand)
+        assertEquals(6, parsed.brandClassification.jnmSubtype?.code)
+    }
+
+    @Test
     fun `parsea respuesta XLE del vector 2_2 y clasifica marca`() {
         val responseBytes = Iec21.fromHex("2F 58 4C 45 35 44 44 53 33 31 31 2D 37 56 34 2E 31 0D 0A")
         val parsed = Iec21.parseIdentificationResponse(responseBytes)
