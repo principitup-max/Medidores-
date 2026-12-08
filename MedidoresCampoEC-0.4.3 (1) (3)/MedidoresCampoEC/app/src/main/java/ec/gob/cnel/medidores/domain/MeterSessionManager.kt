@@ -184,9 +184,13 @@ class MeterSessionManager(
         transport.open(config)
         try {
             val identified = identify(meterId, config, log)
+            val detectedBrand = identified.brandClassification.brand
+            require(BrandProfiles.of(detectedBrand) != null) {
+                "Escritura bloqueada: ${detectedBrand.label} no tiene un perfil de comunicación validado."
+            }
 
             // Trama ACK de modo C tras identificar (XLE y NINGBO), igual que en lectura.
-            if (BrandProfiles.of(identified.brandClassification.brand)?.needsModeAck == true) {
+            if (BrandProfiles.of(detectedBrand)?.needsModeAck == true) {
                 runCatching {
                     sendAndRead(Iec21.MODE_C_ACK, "ACK modo C (0 6 1)", config, 256, 1, log) { true }
                 }
