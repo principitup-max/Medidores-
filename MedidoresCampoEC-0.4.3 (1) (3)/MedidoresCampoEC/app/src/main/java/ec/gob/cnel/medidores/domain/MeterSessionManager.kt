@@ -7,6 +7,7 @@ import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand
 import ec.gob.cnel.medidores.protocol.iec62056.Iec21
 import ec.gob.cnel.medidores.transport.SerialConfig
 import ec.gob.cnel.medidores.transport.Transport
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -301,10 +302,39 @@ class MeterSessionManager(
             val attemptLabel = if (attempt == 1) label else "$label (reintento ${attempt - 1})"
             transport.write(tx)
             log(HexLogFrame("TX", Iec21.toHex(tx), printable(tx), attemptLabel))
-            val rx = transport.read(config.timeoutMs, maxBytes)
-            log(HexLogFrame(if (rx.isEmpty()) "ERROR" else "RX", Iec21.toHex(rx), printable(rx), "Respuesta $label"))
-            last = rx
-            if (accept(rx)) return rx
+
+            // USB-serial puede entregar una misma respuesta en varios fragmentos.
+            // Se acumula hasta que el parser acepte una trama completa o venza el timeout.
+            val response = ByteArrayOutputStream()
+            val deadline = System.currentTimeMillis() + config.timeoutMs.coerceAtLeast(1L)
+            var accepted = false
+            while (response.size() < maxBytes) {
+                val remainingMs = deadline - System.currentTimeMillis()
+                if (remainingMs <= 0L) break
+                val chunk = transport.read(remainingMs, maxBytes - response.size())
+                if (chunk.isEmpty()) break
+
+                response.write(chunk)
+                log(
+                    HexLogFrame(
+                        "RX",
+                        Iec21.toHex(chunk),
+                        printable(chunk),
+                        "Fragmento RX $label (${response.size()} bytes acumulados)",
+                    ),
+                )
+                val candidate = response.toByteArray()
+                if (accept(candidate)) {
+                    accepted = true
+                    break
+                }
+            }
+
+            last = response.toByteArray()
+            if (last.isEmpty()) {
+                log(HexLogFrame("ERROR", "", "", "Timeout sin respuesta: $label"))
+            }
+            if (accepted) return last
         }
         return last
     }
