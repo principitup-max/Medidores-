@@ -70,8 +70,9 @@ class MeterSessionManager(
             emit(ReadSessionEvent.Identified(identified))
 
             val detectedBrand = identified.brandClassification.brand
-            if (BrandProfiles.of(detectedBrand) == null && detectedBrand != Brand.UNKNOWN) {
-                val reason = "Marca ${detectedBrand.label} detectada, pero aún no tiene perfil de comunicación validado. No se enviarán lecturas OBIS para evitar comandos incorrectos."
+            if (BrandProfiles.of(detectedBrand) == null) {
+                val status = if (detectedBrand == Brand.UNKNOWN) "no fue identificada" else "fue reconocida, pero su protocolo está pendiente de validar"
+                val reason = "Marca ${detectedBrand.label}: $status. No se enviarán lecturas OBIS hasta validar el protocolo con una traza real."
                 emit(ReadSessionEvent.FrameLogged(HexLogFrame("ERROR", "", "", reason)))
                 emit(ReadSessionEvent.Failed(reason))
                 return@flow
