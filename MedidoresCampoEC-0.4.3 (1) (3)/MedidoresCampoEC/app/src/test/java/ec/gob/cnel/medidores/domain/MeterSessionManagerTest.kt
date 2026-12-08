@@ -52,6 +52,38 @@ class MeterSessionManagerTest {
     }
 
     @Test
+    fun `ensambla identificacion y respuestas R1 fragmentadas por USB`() {
+        val id = ID_LINE
+        val backup = r1("14:25:00")
+        val updated = r1("14:30:00")
+        val responses = mutableListOf(
+            id.copyOfRange(0, 7),
+            id.copyOfRange(7, id.size),
+            ACK,
+            backup.copyOfRange(0, 4),
+            backup.copyOfRange(4, backup.size),
+            ACK,
+            updated.copyOfRange(0, 3),
+            updated.copyOfRange(3, updated.size),
+        )
+        val t = FakeTransport(responses)
+
+        val out = runBlocking {
+            MeterSessionManager(t).runControlledClockWrite(
+                "1002009425",
+                "0.9.1",
+                "14:30:00",
+                confirmed = true,
+            )
+        }
+
+        assertTrue(out.verified)
+        assertEquals("14:25:00", out.backupValue)
+        assertEquals("14:30:00", out.rereadValue)
+        assertTrue(out.frames.count { it.direction == "RX" } >= 5)
+    }
+
+    @Test
     fun `si el medidor rechaza W1 se restaura el respaldo`() {
         // ID, ACK modo C, respaldo, NAK a W1, relectura (sigue igual), ACK de restauración, relectura del respaldo
         val t = FakeTransport(mutableListOf(ID_LINE, ACK, r1("14:25:00"), NAK, r1("14:25:00"), ACK, r1("14:25:00")))
