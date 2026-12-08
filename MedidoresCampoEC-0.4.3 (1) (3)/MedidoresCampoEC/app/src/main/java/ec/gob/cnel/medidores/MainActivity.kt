@@ -336,6 +336,20 @@ fun MedidoresApp() {
     }
 
     Scaffold(
+        topBar = {
+            Surface(color = Color(0xFF123B5D), shadowElevation = 4.dp) {
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.Usb, contentDescription = null, tint = Color(0xFF58D3D0))
+                    androidx.compose.foundation.layout.Column(modifier = Modifier.padding(start = 12.dp)) {
+                        Text("MEDIDORES EC", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text("LECTURA · RF · DIAGNÓSTICO", color = Color(0xFFB9D3E3), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
