@@ -2,6 +2,8 @@ package ec.gob.cnel.medidores.domain
 
 import ec.gob.cnel.medidores.protocol.catalog.BrandProfiles
 import ec.gob.cnel.medidores.protocol.catalog.ObisEntry
+import ec.gob.cnel.medidores.protocol.catalog.ObisCatalog
+import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand
 import ec.gob.cnel.medidores.protocol.iec62056.Iec21
 import ec.gob.cnel.medidores.transport.SerialConfig
 import ec.gob.cnel.medidores.transport.Transport
@@ -67,6 +69,25 @@ class MeterSessionManager(
             val identified = identification.getOrThrow()
             emit(ReadSessionEvent.Identified(identified))
 
+            val detectedBrand = identified.brandClassification.brand
+            if (BrandProfiles.of(detectedBrand) == null && detectedBrand != Brand.UNKNOWN) {
+                val reason = "Marca ${detectedBrand.label} detectada, pero aún no tiene perfil de comunicación validado. No se enviarán lecturas OBIS para evitar comandos incorrectos."
+                emit(ReadSessionEvent.FrameLogged(HexLogFrame("ERROR", "", "", reason)))
+                emit(ReadSessionEvent.Failed(reason))
+                return@flow
+            }
+
+            // Se elige el catálogo DESPUÉS de identificar la marca; NINGBO no debe recibir OBIS XILE.
+            val requestedObis = obisList.map { it.obis }.toSet()
+            val effectiveObisList = ObisCatalog.forBrand(detectedBrand)
+                .filter { requestedObis.contains(it.obis) }
+            if (effectiveObisList.isEmpty()) {
+                val reason = "No hay registros seleccionados compatibles con ${detectedBrand.label}."
+                emit(ReadSessionEvent.FrameLogged(HexLogFrame("ERROR", "", "", reason)))
+                emit(ReadSessionEvent.Failed(reason))
+                return@flow
+            }
+
             // Trama ACK de modo C tras identificar (traza Multimarcas: XLE y NINGBO).
             val profile = BrandProfiles.of(identified.brandClassification.brand)
             if (profile?.needsModeAck == true) {
@@ -77,8 +98,8 @@ class MeterSessionManager(
                 ackFrames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
             }
 
-            val total = obisList.size
-            for ((idx, entry) in obisList.withIndex()) {
+            val total = effectiveObisList.size
+            for ((idx, entry) in effectiveObisList.withIndex()) {
                 val frames = mutableListOf<HexLogFrame>()
                 val result = runCatching { readObis(entry.obis, config) { frames.add(it) } }
                 frames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
