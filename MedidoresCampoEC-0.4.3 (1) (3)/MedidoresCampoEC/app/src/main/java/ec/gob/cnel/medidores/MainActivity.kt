@@ -128,7 +128,7 @@ fun MedidoresApp() {
     var meterId by remember { mutableStateOf("1002009425") }
     var identification by remember { mutableStateOf<Iec21.IdentificationResponse?>(null) }
     var selectedObis by remember {
-        mutableStateOf(ObisCatalog.defaultXileSelection.map { it.obis }.toSet())
+        mutableStateOf(ObisCatalog.defaultSelection.map { it.obis }.toSet())
     }
     var progressCurrent by remember { mutableIntStateOf(0) }
     var progressTotal by remember { mutableIntStateOf(0) }
@@ -234,7 +234,7 @@ fun MedidoresApp() {
     fun startSingleSession(targetMeterId: String = meterId) {
         activeJob?.cancel()
         results.clear()
-        val chosenEntries = ObisCatalog.defaultXileSelection.filter { selectedObis.contains(it.obis) }
+        val chosenEntries = ObisCatalog.defaultSelection.filter { selectedObis.contains(it.obis) }
         progressCurrent = 0
         progressTotal = chosenEntries.size
         isReading = true
@@ -274,7 +274,7 @@ fun MedidoresApp() {
         activeJob?.cancel()
         isBatchRunning = true
         isReading = true
-        val chosenEntries = ObisCatalog.defaultXileSelection.filter { selectedObis.contains(it.obis) }
+        val chosenEntries = ObisCatalog.defaultSelection.filter { selectedObis.contains(it.obis) }
 
         activeJob = scope.launch {
             ContextCompat.startForegroundService(
@@ -300,7 +300,8 @@ fun MedidoresApp() {
                                 prefix = event.info.rawLine
                             }
                             is ReadSessionEvent.ObisProgress -> {
-                                if (firstValue.isEmpty() && event.bccValid) {
+                                if (!event.bccValid || event.value.startsWith("ERROR:")) hadError = true
+                                if (firstValue.isEmpty() && event.bccValid && !event.value.startsWith("ERROR:")) {
                                     firstValue = "${event.entry.obis}=${event.value}"
                                 }
                                 dao.guardarLectura(meter.numeroSerie, event)
@@ -513,7 +514,7 @@ fun MedidoresApp() {
                     },
                 )
                 3 -> LecturaScreen(
-                    catalog = ObisCatalog.defaultXileSelection,
+                    catalog = ObisCatalog.defaultSelection,
                     selectedObis = selectedObis,
                     onToggleObis = { obis ->
                         selectedObis = if (selectedObis.contains(obis)) {
