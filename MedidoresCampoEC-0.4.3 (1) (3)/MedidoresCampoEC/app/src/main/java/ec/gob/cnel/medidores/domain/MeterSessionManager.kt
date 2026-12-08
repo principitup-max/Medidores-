@@ -332,6 +332,13 @@ class MeterSessionManager(
                     accepted = true
                     break
                 }
+                // ACK/NAK son respuestas de control completas de un byte.
+                // No esperar más datos después de un NAK: podrían pertenecer al siguiente R1.
+                if (candidate.size == 1 &&
+                    (candidate[0] == Iec21.ACK || candidate[0] == Iec21.NAK)
+                ) {
+                    break
+                }
             }
 
             last = response.toByteArray()
