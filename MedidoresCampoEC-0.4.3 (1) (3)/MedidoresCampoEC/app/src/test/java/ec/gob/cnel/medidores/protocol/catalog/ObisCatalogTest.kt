@@ -26,6 +26,21 @@ class ObisCatalogTest {
     }
 
     @Test
+    fun `SUNRISE y WASION solo reciben el registro total confirmado`() {
+        listOf(Brand.SUNRISE, Brand.WASION).forEach { brand ->
+            val catalog = ObisCatalog.forBrand(brand)
+            assertEquals(listOf("1.8.0"), catalog.map { it.obis })
+            assertTrue(catalog.all { it.catalogFamily == brand.name })
+        }
+    }
+
+    @Test
+    fun `marcas sin perfil no reciben un catalogo XILE por defecto`() {
+        assertTrue(ObisCatalog.forBrand(Brand.SANXING).isEmpty())
+        assertTrue(ObisCatalog.forBrand(Brand.UNKNOWN).isEmpty())
+    }
+
+    @Test
     fun `selector general muestra OBIS XILE y NINGBO sin duplicados`() {
         val obis = ObisCatalog.defaultSelection.map { it.obis }
         assertEquals(obis.size, obis.toSet().size)
