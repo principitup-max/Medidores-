@@ -61,6 +61,7 @@ import ec.gob.cnel.medidores.domain.LocationHelper
 import ec.gob.cnel.medidores.domain.MeterSessionManager
 import ec.gob.cnel.medidores.domain.ReadSessionEvent
 import ec.gob.cnel.medidores.domain.RouteFileParser
+import ec.gob.cnel.medidores.domain.SerialPcapExporter
 import ec.gob.cnel.medidores.protocol.catalog.ObisCatalog
 import ec.gob.cnel.medidores.protocol.iec62056.Iec21
 import ec.gob.cnel.medidores.transport.BleGattTransport
@@ -88,9 +89,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
-                MedidoresApp()
-            }
+            MaterialTheme(
+                colorScheme = lightColorScheme(
+                    primary = Color(0xFF123B5D), onPrimary = Color.White,
+                    secondary = Color(0xFF007F86), onSecondary = Color.White,
+                    tertiary = Color(0xFF3D86A8), background = Color(0xFFF3F6F9),
+                    surface = Color.White, surfaceVariant = Color(0xFFE7EEF4),
+                    onSurface = Color(0xFF172B3A), onSurfaceVariant = Color(0xFF526777),
+                )
+            ) { MedidoresApp() }
         }
     }
 }
@@ -145,6 +152,18 @@ fun MedidoresApp() {
     ) {
         pairedBtDevices = runCatching { RfcommTransport.getPairedDevices(context) }.getOrDefault(emptyList())
         operatorGps = LocationHelper.getBestLastKnownLocation(context)
+    }
+
+    val pcapExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(SerialPcapExporter.encode(hexFrames.toList()))
+                } ?: error("No se pudo abrir el archivo de destino")
+            }.onFailure { batchStatusText = "Error exportando PCAP: ${it.message}" }
+        }
     }
 
     val routeFileLauncher = rememberLauncherForActivityResult(
@@ -601,6 +620,9 @@ fun MedidoresApp() {
                 5 -> DiagnosticoScreen(
                     frames = hexFrames,
                     onClear = { hexFrames.clear() },
+                    onExportPcap = {
+                        pcapExportLauncher.launch("medidores_ec_serial_${System.currentTimeMillis()}.pcap")
+                    },
                 )
             }
         }
