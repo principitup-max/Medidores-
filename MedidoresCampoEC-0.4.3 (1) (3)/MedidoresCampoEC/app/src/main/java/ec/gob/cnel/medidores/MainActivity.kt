@@ -120,7 +120,7 @@ fun MedidoresApp() {
     var pairedBtDevices by remember { mutableStateOf<List<PairedBluetoothDevice>>(emptyList()) }
     var isScanningBle by remember { mutableStateOf(false) }
 
-    var selectedSource by remember { mutableStateOf("TCP_SIMULADOR") }
+    var selectedSource by remember { mutableStateOf("USB") }
     var selectedUsb by remember { mutableStateOf<DetectedUsbAdapter?>(null) }
     var selectedBle by remember { mutableStateOf<DiscoveredBleDevice?>(null) }
     var selectedBtSpp by remember { mutableStateOf<PairedBluetoothDevice?>(null) }
@@ -218,10 +218,14 @@ fun MedidoresApp() {
     }
 
     fun createTransport(): Transport = when (selectedSource) {
-        "USB" -> selectedUsb?.driver?.let { UsbSerialTransport(context, it) } ?: TcpSimulatorTransport()
-        "BLE" -> selectedBle?.device?.let { BleGattTransport(context, it) } ?: TcpSimulatorTransport()
-        "BT_SPP" -> selectedBtSpp?.device?.let { RfcommTransport(it) } ?: TcpSimulatorTransport()
-        else -> TcpSimulatorTransport()
+        "USB" -> selectedUsb?.driver?.let { UsbSerialTransport(context, it) }
+            ?: throw IllegalStateException("No hay adaptador USB serial seleccionado. Conecta la antena OTG, concede permiso y selecciónala en Antenas.")
+        "BLE" -> selectedBle?.device?.let { BleGattTransport(context, it) }
+            ?: throw IllegalStateException("No hay dispositivo BLE seleccionado.")
+        "BT_SPP" -> selectedBtSpp?.device?.let { RfcommTransport(it) }
+            ?: throw IllegalStateException("No hay dispositivo Bluetooth SPP seleccionado.")
+        "TCP_SIMULADOR" -> TcpSimulatorTransport()
+        else -> throw IllegalStateException("Transporte no reconocido: $selectedSource")
     }
 
     fun selectedSourceLabel(): String = when (selectedSource) {
@@ -240,9 +244,10 @@ fun MedidoresApp() {
         isReading = true
 
         activeJob = scope.launch {
-            val manager = MeterSessionManager(createTransport())
-            manager.runIdentificationAndRead(targetMeterId, chosenEntries, serialConfig).collect { event ->
-                when (event) {
+            try {
+                val manager = MeterSessionManager(createTransport())
+                manager.runIdentificationAndRead(targetMeterId, chosenEntries, serialConfig).collect { event ->
+                    when (event) {
                     is ReadSessionEvent.Identified -> identification = event.info
                     is ReadSessionEvent.ObisProgress -> {
                         progressCurrent = event.index
@@ -261,11 +266,20 @@ fun MedidoresApp() {
                         hexFrames.add(0, event.frame)
                         dao.guardarFrame(event.frame)
                     }
-                    is ReadSessionEvent.Closed -> isReading = false
-                    is ReadSessionEvent.Failed -> isReading = false
+                        is ReadSessionEvent.Closed -> isReading = false
+                        is ReadSessionEvent.Failed -> isReading = false
+                    }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Exception) {
+                val frame = HexLogFrame("ERROR", "", "", err.message ?: "No se pudo iniciar la sesión USB")
+                hexFrames.add(0, frame)
+                dao.guardarFrame(frame)
+                batchStatusText = frame.detail
+            } finally {
+                isReading = false
             }
-            isReading = false
         }
     }
 
