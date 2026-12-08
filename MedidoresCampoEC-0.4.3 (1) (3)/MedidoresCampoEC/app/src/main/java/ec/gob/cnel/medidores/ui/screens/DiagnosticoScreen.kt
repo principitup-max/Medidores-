@@ -22,6 +22,7 @@ import ec.gob.cnel.medidores.domain.HexLogFrame
 fun DiagnosticoScreen(
     frames: List<HexLogFrame>,
     onClear: () -> Unit,
+    onExportPcap: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier
@@ -45,8 +46,9 @@ fun DiagnosticoScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                OutlinedButton(onClick = onClear) {
-                    Text("Limpiar")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = onExportPcap) { Text("PCAP") }
+                    OutlinedButton(onClick = onClear) { Text("Limpiar") }
                 }
             }
         }
