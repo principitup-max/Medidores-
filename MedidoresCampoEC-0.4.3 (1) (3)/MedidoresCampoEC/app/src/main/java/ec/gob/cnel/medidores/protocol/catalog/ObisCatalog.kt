@@ -43,10 +43,14 @@ object ObisCatalog {
         (defaultXileSelection + ningboSelection).distinctBy { it.obis }
 
     fun forBrand(brand: ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand): List<ObisEntry> =
-        if (brand == ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.NINGBO) {
-            ningboSelection
-        } else {
-            defaultXileSelection
+        when (brand) {
+            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.NINGBO -> ningboSelection
+            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.XLE -> defaultXileSelection
+            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.SUNRISE,
+            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.WASION -> listOf(
+                ObisEntry("1.8.0", "Energía activa total (+A)", "kWh", brand.name),
+            )
+            else -> emptyList()
         }
 
     val clockEntries: List<ObisEntry> = listOf(
