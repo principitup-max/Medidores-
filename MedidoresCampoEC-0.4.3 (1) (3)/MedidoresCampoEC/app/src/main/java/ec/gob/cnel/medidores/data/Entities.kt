@@ -3,6 +3,7 @@ package ec.gob.cnel.medidores.data
 import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -29,6 +30,8 @@ data class AntenaEntity(
 data class MedidorEntity(
     @PrimaryKey val numeroSerie: String,
     val marcaReferencia: String = "AUTO",
+    @ColumnInfo(defaultValue = "''") val cuenta: String = "",
+    @ColumnInfo(defaultValue = "''") val mru: String = "",
     val marcaDetectada: String = "",
     val prefijoIdentificacion: String = "",
     val subtipoJnm: String? = null,
@@ -123,7 +126,7 @@ interface MedidorDao {
         EscrituraEntity::class,
         BitacoraEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -134,7 +137,14 @@ abstract class AppDatabase : RoomDatabase() {
         private var INSTANCE: AppDatabase? = null
 
         /** Migraciones explícitas. Cada cambio de esquema agrega una aquí. Nunca se borra la base en silencio. */
-        private val MIGRATIONS: Array<Migration> = arrayOf()
+        private val MIGRATIONS: Array<Migration> = arrayOf(
+            object : Migration(2, 3) {
+                override fun migrate(database: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    database.execSQL("ALTER TABLE medidores ADD COLUMN cuenta TEXT NOT NULL DEFAULT ''")
+                    database.execSQL("ALTER TABLE medidores ADD COLUMN mru TEXT NOT NULL DEFAULT ''")
+                }
+            },
+        )
 
         fun getInstance(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {

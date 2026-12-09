@@ -16,6 +16,7 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -173,9 +174,22 @@ fun MedidoresApp() {
         if (uri != null) {
             scope.launch {
                 runCatching {
-                    val imported = RouteFileParser.parseUri(context, uri, uri.lastPathSegment)
-                    dao.upsertMedidores(imported)
-                    batchStatusText = "Importados ${imported.size} medidores desde archivo."
+                    val displayName = context.contentResolver.query(
+                        uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null,
+                    )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                        ?: uri.lastPathSegment
+                    val imported = RouteFileParser.parseUri(context, uri, displayName)
+                    val oldBySerial = routeMeters.associateBy { it.numeroSerie }
+                    val merged = imported.map { item ->
+                        oldBySerial[item.numeroSerie]?.copy(
+                            cuenta = item.cuenta, mru = item.mru, latitud = item.latitud,
+                            longitud = item.longitud, marcaReferencia = item.marcaReferencia,
+                        ) ?: item
+                    }
+                    dao.upsertMedidores(merged)
+                    val mruList = merged.map { it.mru }.filter { it.isNotBlank() }.distinct()
+                    val validGps = merged.count { it.latitud != null && it.longitud != null }
+                    batchStatusText = "Importados ${merged.size} medidores · MRU: ${mruList.joinToString()} · GPS válidos: ${validGps}."
                 }.onFailure { err ->
                     batchStatusText = "Error importando archivo: ${err.message}"
                 }
@@ -288,7 +302,7 @@ fun MedidoresApp() {
         activeJob?.cancel()
         isBatchRunning = true
         isReading = true
-        val chosenEntries = ObisCatalog.defaultSelection.filter { selectedObis.contains(it.obis) }
+        val chosenEntries = ObisCatalog.defaultSelection.filter { it.obis == "1.8.0" }
 
         activeJob = scope.launch {
             ContextCompat.startForegroundService(
@@ -465,6 +479,7 @@ fun MedidoresApp() {
                         routeFileLauncher.launch(
                             arrayOf(
                                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                "application/vnd.ms-excel",
                                 "text/csv",
                                 "text/comma-separated-values",
                                 "*/*",
