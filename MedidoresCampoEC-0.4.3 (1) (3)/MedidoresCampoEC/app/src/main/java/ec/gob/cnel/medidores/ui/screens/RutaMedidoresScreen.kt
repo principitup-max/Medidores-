@@ -3,21 +3,21 @@ package ec.gob.cnel.medidores.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,10 +30,7 @@ import ec.gob.cnel.medidores.domain.GpsPoint
 import ec.gob.cnel.medidores.domain.RouteFileParser
 import kotlin.math.roundToInt
 
-data class MeterRouteRow(
-    val meter: MedidorEntity,
-    val distanceMeters: Double?,
-)
+data class MeterRouteRow(val meter: MedidorEntity, val distanceMeters: Double?)
 
 @Composable
 fun RutaMedidoresScreen(
@@ -51,258 +48,143 @@ fun RutaMedidoresScreen(
     onCancelBatch: () -> Unit,
     onExportDownload: () -> Unit = {},
 ) {
+    var selectedMru by remember { mutableStateOf("TODAS") }
+    var selectedMeters by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var radiusText by remember { mutableStateOf(radiusMeters.toString()) }
     var manualNumero by remember { mutableStateOf("") }
-    var manualMarca by remember { mutableStateOf("AUTO") }
-    var manualLat by remember { mutableStateOf("") }
-    var manualLon by remember { mutableStateOf("") }
+    LaunchedEffect(radiusMeters) { radiusText = radiusMeters.toString() }
 
-    val brandChoices = listOf("AUTO", "NINGBO", "XLE", "SUNRISE", "WASION", "SANXING", "JIANAN")
-
-    val sortedRows: List<MeterRouteRow> = remember(meters, operatorGps) {
-        meters.map { m ->
-            val dist = if (operatorGps != null && m.latitud != null && m.longitud != null) {
-                RouteFileParser.distanceMeters(
-                    operatorGps.latitude,
-                    operatorGps.longitude,
-                    m.latitud,
-                    m.longitud,
-                )
-            } else {
-                null
-            }
-            MeterRouteRow(m, dist)
+    val mruOptions = remember(meters) { meters.map { it.mru }.filter { it.isNotBlank() }.distinct().sorted() }
+    val filtered = remember(meters, selectedMru) {
+        if (selectedMru == "TODAS") meters else meters.filter { it.mru == selectedMru }
+    }
+    val sortedRows = remember(filtered, operatorGps) {
+        filtered.map { meter ->
+            val distance = if (operatorGps != null && meter.latitud != null && meter.longitud != null) {
+                RouteFileParser.distanceMeters(operatorGps.latitude, operatorGps.longitude, meter.latitud, meter.longitud)
+            } else null
+            MeterRouteRow(meter, distance)
         }.sortedWith(compareBy<MeterRouteRow> { it.distanceMeters ?: Double.MAX_VALUE }.thenBy { it.meter.numeroSerie })
     }
-
-    val targetsInRadius = remember(sortedRows, radiusMeters) {
-        sortedRows
-            .filter { row ->
-                row.meter.estadoLectura != "LEIDO" &&
-                    (row.distanceMeters == null || row.distanceMeters <= radiusMeters.toDouble())
-            }
-            .map { it.meter }
+    val nearbyRows = remember(sortedRows, radiusMeters) {
+        sortedRows.filter { it.distanceMeters != null && it.distanceMeters <= radiusMeters.toDouble() }
     }
+    val nearbyMeters = nearbyRows.map { it.meter }
+    val selectedNearby = nearbyMeters.filter { it.numeroSerie in selectedMeters }
+    val allSelected = nearbyMeters.isNotEmpty() && selectedNearby.size == nearbyMeters.size
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Text("Muestreo por proximidad", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        text = "Ruta Excel / Cercanía GPS",
-                        style = MaterialTheme.typography.headlineSmall,
-                    )
-                    Text(
-                        text = if (operatorGps != null) {
-                            "Tu GPS: %.5f, %.5f".format(operatorGps.latitude, operatorGps.longitude)
-                        } else {
-                            "GPS sin fijar (pulsa Actualizar GPS)"
-                        },
+                        if (operatorGps != null) "GPS: %.6f, %.6f · precisión ±${operatorGps.accuracyMeters?.roundToInt() ?: "?"} m".format(operatorGps.latitude, operatorGps.longitude)
+                        else "GPS sin posición válida. Actualiza tu GPS.",
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                OutlinedButton(onClick = onRefreshGps) {
-                    Text("GPS")
-                }
+                OutlinedButton(onClick = onRefreshGps) { Text("Actualizar GPS") }
             }
         }
-
-        // Importar Excel/CSV + lectura automática en radio X
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = onExportDownload,
-                            enabled = !isBatchRunning,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Exportar kWh")
-                        }
-                        OutlinedButton(
-                            onClick = onImportExcelOrCsv,
-                            enabled = !isBatchRunning,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Importar Excel / CSV")
-                        }
-                        if (isBatchRunning) {
-                            Button(onClick = onCancelBatch) {
-                                Text("Cancelar")
-                            }
-                        } else {
-                            Button(
-                                onClick = { onReadRadiusBatch(targetsInRadius) },
-                                enabled = targetsInRadius.isNotEmpty(),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text("Leer Radio (${targetsInRadius.size})")
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Radio automático: $radiusMeters m",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(50, 100, 250, 500, 1000).forEach { r ->
-                            FilterChip(
-                                selected = radiusMeters == r,
-                                onClick = { onRadiusChange(r) },
-                                label = { Text("${r}m") },
-                            )
-                        }
-                    }
-                    if (batchStatusText.isNotEmpty()) {
-                        Text(
-                            text = batchStatusText,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                        )
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Planilla de ruta", style = MaterialTheme.typography.titleMedium)
+                    Text("Importa .xls, .xlsx o CSV. La marca se detecta al comunicar con el medidor.", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onImportExcelOrCsv, enabled = !isBatchRunning, modifier = Modifier.weight(1f)) { Text("Importar Excel") }
+                        OutlinedButton(onClick = onExportDownload, enabled = !isBatchRunning, modifier = Modifier.weight(1f)) { Text("Exportar 1.8.0") }
                     }
                 }
             }
         }
-
-        // Ingreso manual uno por uno
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Ingresar Medidor Manual",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    OutlinedTextField(
-                        value = manualNumero,
-                        onValueChange = { manualNumero = it },
-                        label = { Text("Número de medidor") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text("Marca de referencia (la respuesta /?ID! confirma la real):", style = MaterialTheme.typography.bodySmall)
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Seleccionar MRU", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        brandChoices.take(4).forEach { b ->
-                            FilterChip(
-                                selected = manualMarca == b,
-                                onClick = { manualMarca = b },
-                                label = { Text(b) },
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        brandChoices.drop(4).forEach { b ->
-                            FilterChip(
-                                selected = manualMarca == b,
-                                onClick = { manualMarca = b },
-                                label = { Text(b) },
-                            )
+                        FilterChip(selected = selectedMru == "TODAS", onClick = { selectedMru = "TODAS"; selectedMeters = emptySet() }, label = { Text("Todas") })
+                        mruOptions.forEach { mru ->
+                            FilterChip(selected = selectedMru == mru, onClick = { selectedMru = mru; selectedMeters = emptySet() }, label = { Text(mru) })
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
-                            value = manualLat,
-                            onValueChange = { manualLat = it },
-                            label = { Text("Latitud (opc.)") },
+                            value = radiusText,
+                            onValueChange = { raw ->
+                                radiusText = raw.filter(Char::isDigit)
+                                radiusText.toIntOrNull()?.takeIf { it in 1..10000 }?.let(onRadiusChange)
+                            },
+                            label = { Text("Radio en metros") },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
-                        OutlinedTextField(
-                            value = manualLon,
-                            onValueChange = { manualLon = it },
-                            label = { Text("Longitud (opc.)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Text("${nearbyRows.size} cerca", modifier = Modifier.padding(top = 18.dp), style = MaterialTheme.typography.labelLarge)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
-                                if (operatorGps != null) {
-                                    manualLat = operatorGps.latitude.toString()
-                                    manualLon = operatorGps.longitude.toString()
-                                }
+                                selectedMeters = if (allSelected) selectedMeters - nearbyMeters.map { it.numeroSerie }.toSet()
+                                else selectedMeters + nearbyMeters.map { it.numeroSerie }
                             },
-                            enabled = operatorGps != null,
-                        ) {
-                            Text("Usar mi GPS")
-                        }
+                            enabled = nearbyMeters.isNotEmpty() && !isBatchRunning,
+                        ) { Text(if (allSelected) "Quitar selección" else "Seleccionar todos") }
                         Button(
-                            onClick = {
-                                val clean = manualNumero.trim()
-                                if (clean.isNotEmpty()) {
-                                    onAddManualMeter(
-                                        clean,
-                                        manualMarca,
-                                        manualLat.toDoubleOrNull(),
-                                        manualLon.toDoubleOrNull(),
-                                    )
-                                    manualNumero = ""
-                                }
-                            },
-                            enabled = manualNumero.isNotBlank(),
-                        ) {
-                            Text("Agregar a Ruta")
-                        }
+                            onClick = { onReadRadiusBatch(selectedNearby) },
+                            enabled = selectedNearby.isNotEmpty() && !isBatchRunning,
+                        ) { Text("Leer seleccionados (${selectedNearby.size})") }
+                        if (isBatchRunning) OutlinedButton(onClick = onCancelBatch) { Text("Cancelar") }
                     }
+                    if (batchStatusText.isNotBlank()) Text(batchStatusText, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
-
-        // Lista ordenada por cercanía
-        items(sortedRows, key = { it.meter.numeroSerie }) { row ->
-            val m = row.meter
-            val distText = row.distanceMeters?.let { "${it.roundToInt()} m" } ?: "Sin coords"
-            val inRadius = row.distanceMeters == null || row.distanceMeters <= radiusMeters
+        if (operatorGps == null) {
+            item { Card { Text("Activa GPS y pulsa Actualizar GPS para calcular la distancia.", modifier = Modifier.padding(14.dp)) } }
+        } else if (nearbyRows.isEmpty()) {
+            item { Card { Text("No hay medidores georreferenciados dentro de ${radiusMeters} m para ${selectedMru}.", modifier = Modifier.padding(14.dp)) } }
+        }
+        items(nearbyRows, key = { it.meter.numeroSerie }) { row ->
+            val meter = row.meter
+            val checked = meter.numeroSerie in selectedMeters
             Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${m.numeroSerie} · $distText",
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            text = "Ref: ${m.marcaReferencia} · Detectada: ${m.marcaDetectada.ifEmpty { "—" }} · ${m.estadoLectura}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (m.ultimoValorPrincipal.isNotEmpty()) {
-                            Text(
-                                text = "Último valor: ${m.ultimoValorPrincipal}",
-                                fontFamily = FontFamily.Monospace,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        if (!inRadius) {
-                            Text(
-                                text = "Fuera de radio ($radiusMeters m)",
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = { onReadSingleMeter(m) },
+                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Checkbox(
+                        checked = checked,
+                        onCheckedChange = { value ->
+                            selectedMeters = if (value) selectedMeters + meter.numeroSerie else selectedMeters - meter.numeroSerie
+                        },
                         enabled = !isBatchRunning,
-                    ) {
-                        Text("Leer")
+                    )
+                    Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
+                        Text("${meter.numeroSerie} · ${row.distanceMeters?.roundToInt()} m", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleSmall)
+                        Text("Cuenta: ${meter.cuenta.ifBlank { "—" }} · MRU: ${meter.mru.ifBlank { "—" }}", style = MaterialTheme.typography.bodySmall)
+                        Text("Marca: ${meter.marcaDetectada.ifBlank { "Pendiente" }} · ${meter.estadoLectura}", style = MaterialTheme.typography.bodySmall)
+                        if (meter.ultimoValorPrincipal.isNotBlank()) Text("1.8.0: ${meter.ultimoValorPrincipal}", fontFamily = FontFamily.Monospace)
                     }
+                    OutlinedButton(onClick = { onReadSingleMeter(meter) }, enabled = !isBatchRunning) { Text("Leer") }
+                }
+            }
+        }
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Agregar medidor manual", style = MaterialTheme.typography.titleSmall)
+                    OutlinedTextField(value = manualNumero, onValueChange = { manualNumero = it }, label = { Text("Número de medidor") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(
+                        onClick = {
+                            if (manualNumero.isNotBlank()) {
+                                onAddManualMeter(manualNumero.trim(), "AUTO", operatorGps?.latitude, operatorGps?.longitude)
+                                manualNumero = ""
+                            }
+                        },
+                        enabled = manualNumero.isNotBlank() && !isBatchRunning,
+                    ) { Text("Agregar con mi GPS") }
                 }
             }
         }

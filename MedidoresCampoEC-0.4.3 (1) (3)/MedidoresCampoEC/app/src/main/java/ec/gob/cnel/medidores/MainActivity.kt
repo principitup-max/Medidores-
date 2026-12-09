@@ -16,6 +16,7 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -120,7 +121,7 @@ fun MedidoresApp() {
     var pairedBtDevices by remember { mutableStateOf<List<PairedBluetoothDevice>>(emptyList()) }
     var isScanningBle by remember { mutableStateOf(false) }
 
-    var selectedSource by remember { mutableStateOf("TCP_SIMULADOR") }
+    var selectedSource by remember { mutableStateOf("USB") }
     var selectedUsb by remember { mutableStateOf<DetectedUsbAdapter?>(null) }
     var selectedBle by remember { mutableStateOf<DiscoveredBleDevice?>(null) }
     var selectedBtSpp by remember { mutableStateOf<PairedBluetoothDevice?>(null) }
@@ -128,7 +129,7 @@ fun MedidoresApp() {
     var meterId by remember { mutableStateOf("1002009425") }
     var identification by remember { mutableStateOf<Iec21.IdentificationResponse?>(null) }
     var selectedObis by remember {
-        mutableStateOf(ObisCatalog.defaultXileSelection.map { it.obis }.toSet())
+        mutableStateOf(ObisCatalog.defaultSelection.map { it.obis }.toSet())
     }
     var progressCurrent by remember { mutableIntStateOf(0) }
     var progressTotal by remember { mutableIntStateOf(0) }
@@ -173,9 +174,22 @@ fun MedidoresApp() {
         if (uri != null) {
             scope.launch {
                 runCatching {
-                    val imported = RouteFileParser.parseUri(context, uri, uri.lastPathSegment)
-                    dao.upsertMedidores(imported)
-                    batchStatusText = "Importados ${imported.size} medidores desde archivo."
+                    val displayName = context.contentResolver.query(
+                        uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null,
+                    )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                        ?: uri.lastPathSegment
+                    val imported = RouteFileParser.parseUri(context, uri, displayName)
+                    val oldBySerial = routeMeters.associateBy { it.numeroSerie }
+                    val merged = imported.map { item ->
+                        oldBySerial[item.numeroSerie]?.copy(
+                            cuenta = item.cuenta, mru = item.mru, latitud = item.latitud,
+                            longitud = item.longitud, marcaReferencia = item.marcaReferencia,
+                        ) ?: item
+                    }
+                    dao.upsertMedidores(merged)
+                    val mruList = merged.map { it.mru }.filter { it.isNotBlank() }.distinct()
+                    val validGps = merged.count { it.latitud != null && it.longitud != null }
+                    batchStatusText = "Importados ${merged.size} medidores · MRU: ${mruList.joinToString()} · GPS válidos: ${validGps}."
                 }.onFailure { err ->
                     batchStatusText = "Error importando archivo: ${err.message}"
                 }
@@ -218,10 +232,14 @@ fun MedidoresApp() {
     }
 
     fun createTransport(): Transport = when (selectedSource) {
-        "USB" -> selectedUsb?.driver?.let { UsbSerialTransport(context, it) } ?: TcpSimulatorTransport()
-        "BLE" -> selectedBle?.device?.let { BleGattTransport(context, it) } ?: TcpSimulatorTransport()
-        "BT_SPP" -> selectedBtSpp?.device?.let { RfcommTransport(it) } ?: TcpSimulatorTransport()
-        else -> TcpSimulatorTransport()
+        "USB" -> selectedUsb?.driver?.let { UsbSerialTransport(context, it) }
+            ?: throw IllegalStateException("No hay adaptador USB serial seleccionado. Conecta la antena OTG, concede permiso y selecciónala en Antenas.")
+        "BLE" -> selectedBle?.device?.let { BleGattTransport(context, it) }
+            ?: throw IllegalStateException("No hay dispositivo BLE seleccionado.")
+        "BT_SPP" -> selectedBtSpp?.device?.let { RfcommTransport(it) }
+            ?: throw IllegalStateException("No hay dispositivo Bluetooth SPP seleccionado.")
+        "TCP_SIMULADOR" -> TcpSimulatorTransport()
+        else -> throw IllegalStateException("Transporte no reconocido: $selectedSource")
     }
 
     fun selectedSourceLabel(): String = when (selectedSource) {
@@ -234,15 +252,16 @@ fun MedidoresApp() {
     fun startSingleSession(targetMeterId: String = meterId) {
         activeJob?.cancel()
         results.clear()
-        val chosenEntries = ObisCatalog.defaultXileSelection.filter { selectedObis.contains(it.obis) }
+        val chosenEntries = ObisCatalog.defaultSelection.filter { selectedObis.contains(it.obis) }
         progressCurrent = 0
         progressTotal = chosenEntries.size
         isReading = true
 
         activeJob = scope.launch {
-            val manager = MeterSessionManager(createTransport())
-            manager.runIdentificationAndRead(targetMeterId, chosenEntries, serialConfig).collect { event ->
-                when (event) {
+            try {
+                val manager = MeterSessionManager(createTransport())
+                manager.runIdentificationAndRead(targetMeterId, chosenEntries, serialConfig).collect { event ->
+                    when (event) {
                     is ReadSessionEvent.Identified -> identification = event.info
                     is ReadSessionEvent.ObisProgress -> {
                         progressCurrent = event.index
@@ -261,11 +280,20 @@ fun MedidoresApp() {
                         hexFrames.add(0, event.frame)
                         dao.guardarFrame(event.frame)
                     }
-                    is ReadSessionEvent.Closed -> isReading = false
-                    is ReadSessionEvent.Failed -> isReading = false
+                        is ReadSessionEvent.Closed -> isReading = false
+                        is ReadSessionEvent.Failed -> isReading = false
+                    }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Exception) {
+                val frame = HexLogFrame("ERROR", "", "", err.message ?: "No se pudo iniciar la sesión USB")
+                hexFrames.add(0, frame)
+                dao.guardarFrame(frame)
+                batchStatusText = frame.detail
+            } finally {
+                isReading = false
             }
-            isReading = false
         }
     }
 
@@ -274,7 +302,7 @@ fun MedidoresApp() {
         activeJob?.cancel()
         isBatchRunning = true
         isReading = true
-        val chosenEntries = ObisCatalog.defaultXileSelection.filter { selectedObis.contains(it.obis) }
+        val chosenEntries = ObisCatalog.defaultSelection.filter { it.obis == "1.8.0" }
 
         activeJob = scope.launch {
             ContextCompat.startForegroundService(
@@ -300,7 +328,8 @@ fun MedidoresApp() {
                                 prefix = event.info.rawLine
                             }
                             is ReadSessionEvent.ObisProgress -> {
-                                if (firstValue.isEmpty() && event.bccValid) {
+                                if (!event.bccValid || event.value.startsWith("ERROR:")) hadError = true
+                                if (firstValue.isEmpty() && event.bccValid && !event.value.startsWith("ERROR:")) {
                                     firstValue = "${event.entry.obis}=${event.value}"
                                 }
                                 dao.guardarLectura(meter.numeroSerie, event)
@@ -450,6 +479,7 @@ fun MedidoresApp() {
                         routeFileLauncher.launch(
                             arrayOf(
                                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                "application/vnd.ms-excel",
                                 "text/csv",
                                 "text/comma-separated-values",
                                 "*/*",
@@ -513,7 +543,7 @@ fun MedidoresApp() {
                     },
                 )
                 3 -> LecturaScreen(
-                    catalog = ObisCatalog.defaultXileSelection,
+                    catalog = ObisCatalog.defaultSelection,
                     selectedObis = selectedObis,
                     onToggleObis = { obis ->
                         selectedObis = if (selectedObis.contains(obis)) {

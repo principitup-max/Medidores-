@@ -2,9 +2,12 @@ package ec.gob.cnel.medidores.domain
 
 import ec.gob.cnel.medidores.protocol.catalog.BrandProfiles
 import ec.gob.cnel.medidores.protocol.catalog.ObisEntry
+import ec.gob.cnel.medidores.protocol.catalog.ObisCatalog
+import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand
 import ec.gob.cnel.medidores.protocol.iec62056.Iec21
 import ec.gob.cnel.medidores.transport.SerialConfig
 import ec.gob.cnel.medidores.transport.Transport
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -67,6 +70,26 @@ class MeterSessionManager(
             val identified = identification.getOrThrow()
             emit(ReadSessionEvent.Identified(identified))
 
+            val detectedBrand = identified.brandClassification.brand
+            if (BrandProfiles.of(detectedBrand) == null) {
+                val status = if (detectedBrand == Brand.UNKNOWN) "no fue identificada" else "fue reconocida, pero su protocolo está pendiente de validar"
+                val reason = "Marca ${detectedBrand.label}: $status. No se enviarán lecturas OBIS hasta validar el protocolo con una traza real."
+                emit(ReadSessionEvent.FrameLogged(HexLogFrame("ERROR", "", "", reason)))
+                emit(ReadSessionEvent.Failed(reason))
+                return@flow
+            }
+
+            // Se elige el catálogo DESPUÉS de identificar la marca; NINGBO no debe recibir OBIS XILE.
+            val requestedObis = obisList.map { it.obis }.toSet()
+            val effectiveObisList = ObisCatalog.forBrand(detectedBrand)
+                .filter { requestedObis.contains(it.obis) }
+            if (effectiveObisList.isEmpty()) {
+                val reason = "No hay registros seleccionados compatibles con ${detectedBrand.label}."
+                emit(ReadSessionEvent.FrameLogged(HexLogFrame("ERROR", "", "", reason)))
+                emit(ReadSessionEvent.Failed(reason))
+                return@flow
+            }
+
             // Trama ACK de modo C tras identificar (traza Multimarcas: XLE y NINGBO).
             val profile = BrandProfiles.of(identified.brandClassification.brand)
             if (profile?.needsModeAck == true) {
@@ -77,8 +100,8 @@ class MeterSessionManager(
                 ackFrames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
             }
 
-            val total = obisList.size
-            for ((idx, entry) in obisList.withIndex()) {
+            val total = effectiveObisList.size
+            for ((idx, entry) in effectiveObisList.withIndex()) {
                 val frames = mutableListOf<HexLogFrame>()
                 val result = runCatching { readObis(entry.obis, config) { frames.add(it) } }
                 frames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
@@ -161,9 +184,13 @@ class MeterSessionManager(
         transport.open(config)
         try {
             val identified = identify(meterId, config, log)
+            val detectedBrand = identified.brandClassification.brand
+            require(BrandProfiles.of(detectedBrand) != null) {
+                "Escritura bloqueada: ${detectedBrand.label} no tiene un perfil de comunicación validado."
+            }
 
             // Trama ACK de modo C tras identificar (XLE y NINGBO), igual que en lectura.
-            if (BrandProfiles.of(identified.brandClassification.brand)?.needsModeAck == true) {
+            if (BrandProfiles.of(detectedBrand)?.needsModeAck == true) {
                 runCatching {
                     sendAndRead(Iec21.MODE_C_ACK, "ACK modo C (0 6 1)", config, 256, 1, log) { true }
                 }
@@ -279,10 +306,46 @@ class MeterSessionManager(
             val attemptLabel = if (attempt == 1) label else "$label (reintento ${attempt - 1})"
             transport.write(tx)
             log(HexLogFrame("TX", Iec21.toHex(tx), printable(tx), attemptLabel))
-            val rx = transport.read(config.timeoutMs, maxBytes)
-            log(HexLogFrame(if (rx.isEmpty()) "ERROR" else "RX", Iec21.toHex(rx), printable(rx), "Respuesta $label"))
-            last = rx
-            if (accept(rx)) return rx
+
+            // USB-serial puede entregar una misma respuesta en varios fragmentos.
+            // Se acumula hasta que el parser acepte una trama completa o venza el timeout.
+            val response = ByteArrayOutputStream()
+            val deadline = System.currentTimeMillis() + config.timeoutMs.coerceAtLeast(1L)
+            var accepted = false
+            while (response.size() < maxBytes) {
+                val remainingMs = deadline - System.currentTimeMillis()
+                if (remainingMs <= 0L) break
+                val chunk = transport.read(remainingMs, maxBytes - response.size())
+                if (chunk.isEmpty()) break
+
+                response.write(chunk)
+                log(
+                    HexLogFrame(
+                        "RX",
+                        Iec21.toHex(chunk),
+                        printable(chunk),
+                        "Fragmento RX $label (${response.size()} bytes acumulados)",
+                    ),
+                )
+                val candidate = response.toByteArray()
+                if (accept(candidate)) {
+                    accepted = true
+                    break
+                }
+                // ACK/NAK son respuestas de control completas de un byte.
+                // No esperar más datos después de un NAK: podrían pertenecer al siguiente R1.
+                if (candidate.size == 1 &&
+                    (candidate[0] == Iec21.ACK || candidate[0] == Iec21.NAK)
+                ) {
+                    break
+                }
+            }
+
+            last = response.toByteArray()
+            if (last.isEmpty()) {
+                log(HexLogFrame("ERROR", "", "", "Timeout sin respuesta: $label"))
+            }
+            if (accepted) return last
         }
         return last
     }

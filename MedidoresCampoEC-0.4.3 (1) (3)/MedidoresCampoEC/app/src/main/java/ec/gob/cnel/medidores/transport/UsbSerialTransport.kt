@@ -121,16 +121,22 @@ class UsbSerialTransport(
         val serialPort = driver.ports.getOrNull(portIndex)
             ?: throw IOException("El adaptador no expone el puerto índice $portIndex.")
 
-        serialPort.open(connection)
-        serialPort.setParameters(
-            config.baudRate,
-            config.dataBits,
-            config.stopBits,
-            config.parity,
-        )
-        serialPort.dtr = config.dtr
-        serialPort.rts = config.rts
-        port = serialPort
+        try {
+            serialPort.open(connection)
+            serialPort.setParameters(
+                config.baudRate,
+                config.dataBits,
+                config.stopBits,
+                config.parity,
+            )
+            serialPort.dtr = config.dtr
+            serialPort.rts = config.rts
+            port = serialPort
+        } catch (error: Throwable) {
+            runCatching { serialPort.close() }
+            runCatching { connection.close() }
+            throw error
+        }
     }
 
     override suspend fun write(bytes: ByteArray) = withContext(Dispatchers.IO) {

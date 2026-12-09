@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.util.Xml
 import ec.gob.cnel.medidores.data.MedidorEntity
+import jxl.Workbook
+import java.text.Normalizer
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedReader
 import java.io.ByteArrayInputStream
@@ -28,11 +30,27 @@ object RouteFileParser {
             ?: throw IllegalStateException("No se pudo abrir el archivo seleccionado.")
         return stream.use { input ->
             val lower = (displayName ?: uri.toString()).lowercase()
-            if (lower.endsWith(".xlsx")) {
-                parseXlsx(input)
-            } else {
-                parseCsv(input)
+            when {
+                lower.endsWith(".xlsx") -> parseXlsx(input)
+                lower.endsWith(".xls") -> parseXls(input)
+                else -> parseCsv(input)
             }
+        }
+    }
+
+
+    /** Lee libros Excel binarios .xls (BIFF) utilizados por el sistema de lecturas. */
+    fun parseXls(input: InputStream): List<MedidorEntity> {
+        val workbook = Workbook.getWorkbook(input)
+        return try {
+            val sheet = workbook.getSheet(0)
+                ?: throw IllegalArgumentException("El archivo XLS no contiene hojas.")
+            val rows = (0 until sheet.rows).map { row ->
+                (0 until sheet.columns).map { col -> sheet.getCell(col, row).contents.orEmpty().trim() }
+            }
+            rowsToEntities(rows)
+        } finally {
+            workbook.close()
         }
     }
 
@@ -167,43 +185,52 @@ object RouteFileParser {
         return (col - 1).coerceAtLeast(0)
     }
 
-    private fun rowsToEntities(rows: List<List<String>>): List<MedidorEntity> {
+
+    private fun normalizeHeader(value: String): String =
+        Normalizer.normalize(value.trim().lowercase(), Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .replace(Regex("[^a-z0-9]"), "")
+
+    internal fun rowsToEntities(rows: List<List<String>>): List<MedidorEntity> {
         if (rows.isEmpty()) return emptyList()
-        val firstRowLower = rows.first().map { it.lowercase() }
-        val hasHeader = firstRowLower.any {
-            it.contains("medidor") || it.contains("serie") || it.contains("numero") || it.contains("id")
-        }
+        val headers = rows.first().map(::normalizeHeader)
+        val hasHeader = headers.any { it in setOf("numeroserie", "numerodemedidor", "medidor", "serie", "marca", "brand", "empresa", "cuenta") }
+        fun idx(vararg aliases: String) = headers.indexOfFirst { it in aliases }
 
-        val idIdx = if (hasHeader) {
-            firstRowLower.indexOfFirst {
-                it.contains("medidor") || it.contains("serie") || it.contains("numero") || it == "id"
-            }.coerceAtLeast(0)
-        } else 0
+        val idIdx = if (hasHeader) idx("numeroserie", "numerodemedidor", "medidor", "serie", "numero", "id") else 0
+        val brandIdx = if (hasHeader) idx("marca", "brand") else 1
+        // Se buscan encabezados exactos: nunca se toman latitudLec/longitudLec.
+        val latIdx = if (hasHeader) idx("latitud", "latitude", "lat") else 2
+        val lonIdx = if (hasHeader) idx("longitud", "longitude", "lon", "lng") else 3
+        val accountIdx = if (hasHeader) idx("cuenta", "account") else -1
+        val companyIdx = if (hasHeader) idx("empresa") else -1
+        val dayIdx = if (hasHeader) idx("dia", "day") else -1
+        val typeIdx = if (hasHeader) idx("tipocliente", "tipo") else -1
+        val routeIdx = if (hasHeader) idx("ruta", "numeroruta") else -1
 
-        val brandIdx = if (hasHeader) {
-            firstRowLower.indexOfFirst { it.contains("marca") || it.contains("brand") }
-        } else 1
-
-        val latIdx = if (hasHeader) {
-            firstRowLower.indexOfFirst { it.contains("lat") }
-        } else 2
-
-        val lonIdx = if (hasHeader) {
-            firstRowLower.indexOfFirst { it.contains("lon") || it.contains("lng") }
-        } else 3
-
-        val dataRows = if (hasHeader) rows.drop(1) else rows
-        return dataRows.mapNotNull { cols ->
-            val rawId = cols.getOrNull(idIdx)?.trim()?.replace(Regex("[^a-zA-Z0-9]"), "") ?: ""
-            if (rawId.isEmpty()) return@mapNotNull null
-            val rawBrand = cols.getOrNull(brandIdx)?.trim()?.takeIf { it.isNotEmpty() } ?: "AUTO"
+        return (if (hasHeader) rows.drop(1) else rows).mapNotNull { cols ->
+            val serial = cols.getOrNull(idIdx)?.trim()?.replace(Regex("[^a-zA-Z0-9]"), "").orEmpty()
+            if (serial.isBlank()) return@mapNotNull null
+            val brand = cols.getOrNull(brandIdx)?.trim()?.takeIf { it.isNotBlank() } ?: "AUTO"
             val lat = cols.getOrNull(latIdx)?.replace(',', '.')?.toDoubleOrNull()
             val lon = cols.getOrNull(lonIdx)?.replace(',', '.')?.toDoubleOrNull()
+            val validGps = lat != null && lon != null && lat.isFinite() && lon.isFinite() &&
+                lat in -90.0..90.0 && lon in -180.0..180.0 && lat != 0.0 && lon != 0.0
+            fun cell(i: Int) = cols.getOrNull(i)?.trim().orEmpty()
+            val company = cell(companyIdx).toIntOrNull()?.toString()?.padStart(2, '0').orEmpty()
+            val day = cell(dayIdx).toIntOrNull()?.toString()?.padStart(2, '0').orEmpty()
+            val type = cell(typeIdx).uppercase()
+            val route = cell(routeIdx).toIntOrNull()?.toString()?.padStart(3, '0').orEmpty()
+            val mru = if (company.isNotBlank() && day.isNotBlank() && type.isNotBlank() && route.isNotBlank()) {
+                "${company}${day}${type}${route}"
+            } else ""
             MedidorEntity(
-                numeroSerie = rawId,
-                marcaReferencia = rawBrand,
-                latitud = lat,
-                longitud = lon,
+                numeroSerie = serial,
+                marcaReferencia = brand,
+                cuenta = cell(accountIdx),
+                mru = mru,
+                latitud = lat.takeIf { validGps },
+                longitud = lon.takeIf { validGps },
                 estadoLectura = "PENDIENTE",
             )
         }
