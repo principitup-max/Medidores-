@@ -21,8 +21,15 @@ class BrandClassifierTest {
         assertEquals(BrandClassifier.Brand.SUNRISE, BrandClassifier.classifyLine("/SUN5ABC").brand)
         assertEquals(BrandClassifier.Brand.WASION, BrandClassifier.classifyLine("/WSE5M100").brand)
         assertEquals(BrandClassifier.Brand.SANXING, BrandClassifier.classifyLine("/AUX5SX100").brand)
-        assertEquals(BrandClassifier.Brand.JIANAN, BrandClassifier.classifyBytes(byteArrayOf(0x15)).brand)
+        assertEquals(BrandClassifier.Brand.UNKNOWN, BrandClassifier.classifyBytes(byteArrayOf(0x15)).brand)
         assertEquals(BrandClassifier.Brand.UNKNOWN, BrandClassifier.classifyLine("/ZZZ123").brand)
+    }
+
+    @Test
+    fun `NAK no se usa como identificador unico de fabricante`() {
+        val result = BrandClassifier.classifyBytes(byteArrayOf(Iec21.NAK))
+        assertEquals(BrandClassifier.Brand.UNKNOWN, result.brand)
+        assertEquals("Respuesta NAK (0x15): no identifica de forma única al fabricante.", result.note)
     }
 
     @Test
