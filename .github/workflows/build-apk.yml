@@ -2,8 +2,13 @@ name: Build APKs
 
 on:
   push:
+    branches: [ main, master, "feature/**" ]
+  pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -15,6 +20,10 @@ jobs:
         id: find
         run: |
           DIR=$(dirname "$(find . -name gradlew -not -path '*/.git/*' | head -n 1)")
+          if [ "$DIR" = "." ]; then
+            echo "No se encontró gradlew"
+            exit 1
+          fi
           echo "Proyecto en: $DIR"
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
@@ -23,6 +32,8 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
+          cache: gradle
+          cache-dependency-path: "**/*.gradle*"
 
       - name: Permisos gradlew
         working-directory: ${{ steps.find.outputs.dir }}
@@ -41,3 +52,4 @@ jobs:
         with:
           name: app-debug
           path: "**/app/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
