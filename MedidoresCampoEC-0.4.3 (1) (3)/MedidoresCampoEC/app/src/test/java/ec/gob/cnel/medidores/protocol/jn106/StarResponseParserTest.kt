@@ -44,7 +44,7 @@ class StarResponseParserTest {
         frame += 0x68
         frame.addAll(listOf(0x12, 0x90, 0x78, 0x56, 0x34, 0x12).map { it.toByte() })
         frame += 0x68
-        frame += 0x91
+        frame += 0x91.toByte()
         frame += payload.size.toByte()
         payload.forEach { frame += ((it.toInt() and 0xFF) + 0x33).toByte() }
         val checksum = frame.fold(0) { acc, byte -> (acc + (byte.toInt() and 0xFF)) and 0xFF }
