@@ -1,8 +1,8 @@
 package ec.gob.cnel.medidores.protocol.jn106
 
 import ec.gob.cnel.medidores.transport.Jn106Transport
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
 import java.nio.charset.StandardCharsets
 
 class ManufacturerCommandTest {
