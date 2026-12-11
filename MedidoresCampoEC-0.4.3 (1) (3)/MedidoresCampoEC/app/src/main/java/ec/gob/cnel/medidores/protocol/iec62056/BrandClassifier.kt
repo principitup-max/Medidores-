@@ -2,7 +2,7 @@ package ec.gob.cnel.medidores.protocol.iec62056
 
 /**
  * Clasificador de marca según análisis de NBJN AMR (Sección 2.3 y NBJN_AMR_seleccion_de_marca).
- * La app no selecciona manualmente la marca: clasifica la respuesta del medidor.
+ * Clasifica respuestas IEC cuando están disponibles y admite marca explícita desde la columna Marca del Excel.
  */
 object BrandClassifier {
 
@@ -15,6 +15,7 @@ object BrandClassifier {
         XLE("X (XLE)", 2, VerificationStatus.CONFIRMED_TRACE),
         SUNRISE("SUNRISE", 3, VerificationStatus.CONFIRMED_CODE),
         WASION("WASION", 5, VerificationStatus.CONFIRMED_CODE),
+        WASION34("WASION34", null, VerificationStatus.PENDING_HARDWARE),
         SANXING("SANXING", 7, VerificationStatus.PENDING_HARDWARE),
         JIANAN("JIANAN", 1, VerificationStatus.PENDING_HARDWARE),
         STAR("STAR", null, VerificationStatus.REVERSE_ENGINEERED),
@@ -56,6 +57,7 @@ object BrandClassifier {
             "XLE", "XILE", "X", "XXLE" -> Brand.XLE
             "SUNRISE", "SUN" -> Brand.SUNRISE
             "WASION", "WSE" -> Brand.WASION
+            "WASION34" -> Brand.WASION34
             "SANXING", "AUX" -> Brand.SANXING
             "JIANAN", "JN" -> Brand.JIANAN
             "STAR" -> Brand.STAR
