@@ -65,6 +65,19 @@ class MeterSessionManager(
         expectedBrandReference: String? = null,
     ): Flow<ReadSessionEvent> = flow {
         try {
+            // Never send a manufacturer command or a generic IEC request for a brand
+            // whose read protocol has not been implemented and validated in this APK.
+            if (expectedBrand != null &&
+                expectedBrand != BrandClassifier.Brand.UNKNOWN &&
+                BrandProfiles.of(expectedBrand) == null
+            ) {
+                throw IllegalStateException(
+                    "La marca ${expectedBrand.label} está identificada en el catálogo, " +
+                        "pero su protocolo de lectura aún no está implementado y validado. " +
+                        "No se abrió el puerto ni se enviaron comandos. Se requiere una captura " +
+                        "TX/RX del programa NBJN original para portar esta familia."
+                )
+            }
             transport.open(config)
             emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Transporte abierto (${config.baudRate} 8N1)")))
 
