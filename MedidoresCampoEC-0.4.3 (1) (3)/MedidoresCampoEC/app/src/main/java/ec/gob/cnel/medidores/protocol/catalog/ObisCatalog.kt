@@ -19,6 +19,8 @@ object ObisCatalog {
         ObisEntry("1.6.0*0", "Demanda máxima", "kW", "XILE"),
         ObisEntry("02010100", "Voltaje fase L1", "V", "XILE"),
         ObisEntry("02020100", "Corriente fase L1", "A", "XILE"),
+        ObisEntry("02010200", "Voltaje fase L2", "V", "XILE"),
+        ObisEntry("02020200", "Corriente fase L2", "A", "XILE"),
         ObisEntry("08900001", "Registro de facturación (solo lectura)", "N/A", "XILE", readOnly = true),
     )
 
