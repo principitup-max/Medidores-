@@ -36,4 +36,17 @@ class BrandProfilesTest {
         assertTrue(BrandCatalog.RESET_IEC.any { it.obis == "1.8.0" })
         assertFalse(BrandCatalog.RESET_IEC.any { it.obis == "1.6.0*0" })
     }
+    @Test
+    fun `cada marca usa sus propios codigos para las fases disponibles`() {
+        val requested = ObisCatalog.defaultXileSelection
+        val ningbo = BrandProfiles.entriesFor(Brand.NINGBO, requested).map { it.obis }.toSet()
+        val sunrise = BrandProfiles.entriesFor(Brand.SUNRISE, requested).map { it.obis }.toSet()
+        val wasion = BrandProfiles.entriesFor(Brand.WASION, requested).map { it.obis }.toSet()
+
+        assertTrue(ningbo.containsAll(setOf("1.8.0", "3.8.0", "32.7", "31.7", "52.7", "51.7")))
+        assertTrue(sunrise.containsAll(setOf("1.8.0", "3.8.0", "32.7", "31.7", "52.7", "51.7")))
+        assertTrue(wasion.containsAll(setOf("1.8.0", "32.7.0", "31.7.0", "52.7.0", "51.7.0")))
+        assertFalse(wasion.contains("00030000"))
+    }
+
 }
