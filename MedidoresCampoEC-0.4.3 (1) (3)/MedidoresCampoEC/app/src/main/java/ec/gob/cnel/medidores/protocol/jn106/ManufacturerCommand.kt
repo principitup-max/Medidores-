@@ -11,8 +11,7 @@ import java.nio.charset.StandardCharsets
  */
 object ManufacturerCommand {
     private val supported = setOf(
-        "NINGBO", "JNM", "JNM34", "JNMCNEL105BR", "JNMCNEL109F", "JNMCNEL149A", "JNMCNELCORP", "JNMCNELEOR",
-        "XILE", "SUNRISE", "WASION", "WASION34", "STAR", "STAR34", "SANXING", "TRJ",
+        "NINGBO", "XILE", "SUNRISE", "WASION", "WASION34", "STAR", "STAR34", "SANXING", "TRJ", "JIANAN",
     )
 
     fun build(brandReference: String): ByteArray {
@@ -52,7 +51,7 @@ object ManufacturerCommand {
         if (key.isEmpty() || key in setOf("AUTO", "AUTOMATICO", "AUTOMATICA")) return null
         return when (key) {
             "XLE", "XXLE" -> "XILE"
-            "NB", "JNM", "NINGBOJNM" -> "NINGBO"
+            "NB", "JNM", "JNM34", "NINGBOJNM", "JNMCNEL105BR", "JNMCNEL109F", "JNMCNEL149A", "JNMCNELCORP", "JNMCNELEOR" -> "NINGBO"
             else -> key
         }
     }
