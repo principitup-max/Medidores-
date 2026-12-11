@@ -22,4 +22,7 @@ interface Transport {
     suspend fun read(timeoutMs: Long = 3000L, maxBytes: Int = 1024): ByteArray
     suspend fun close()
     val isOpen: Boolean
+
+    /** Bytes actually transmitted on the wire; defaults to the logical command. */
+    fun encodeForLog(bytes: ByteArray): ByteArray = bytes
 }

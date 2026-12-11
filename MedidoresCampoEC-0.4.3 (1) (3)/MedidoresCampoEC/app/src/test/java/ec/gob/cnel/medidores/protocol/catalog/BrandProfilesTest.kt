@@ -36,4 +36,30 @@ class BrandProfilesTest {
         assertTrue(BrandCatalog.RESET_IEC.any { it.obis == "1.8.0" })
         assertFalse(BrandCatalog.RESET_IEC.any { it.obis == "1.6.0*0" })
     }
+    @Test
+    fun `cada marca usa sus propios codigos para las fases disponibles`() {
+        val requested = ObisCatalog.defaultXileSelection
+        val ningbo = BrandProfiles.entriesFor(Brand.NINGBO, requested).map { it.obis }.toSet()
+        val sunrise = BrandProfiles.entriesFor(Brand.SUNRISE, requested).map { it.obis }.toSet()
+        val wasion = BrandProfiles.entriesFor(Brand.WASION, requested).map { it.obis }.toSet()
+
+        assertTrue(ningbo.containsAll(setOf("1.8.0", "3.8.0", "32.7", "31.7", "52.7", "51.7")))
+        assertTrue(sunrise.containsAll(setOf("1.8.0", "3.8.0", "32.7", "31.7", "52.7", "51.7")))
+        assertTrue(wasion.containsAll(setOf("1.8.0", "32.7.0", "31.7.0", "52.7.0", "51.7.0")))
+        assertFalse(wasion.contains("00030000"))
+    }
+
+    @Test
+    fun `STAR y STAR34 usan sus OBIS propios y STAR34 incluye fase C`() {
+        val requested = ObisCatalog.defaultXileSelection
+        val star = BrandProfiles.entriesFor(Brand.STAR, requested).map { it.obis }.toSet()
+        val star34 = BrandProfiles.entriesFor(Brand.STAR34, requested).map { it.obis }.toSet()
+
+        assertTrue(star.containsAll(setOf("99.3.0", "3.8.0", "1.6.0", "32.7.0", "31.7.0", "52.7.0", "51.7.0")))
+        assertFalse(star.contains("72.7.0"))
+        assertTrue(star34.containsAll(setOf("72.7.0", "71.7.0")))
+        assertEquals("99.3.0", BrandProfiles.of(Brand.STAR)?.totalKwhObis)
+        assertEquals("99.3.0", BrandProfiles.of(Brand.STAR34)?.totalKwhObis)
+    }
+
 }

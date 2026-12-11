@@ -280,6 +280,10 @@ fun RutaMedidoresScreen(
                             style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
+                            text = "Cuenta: ${m.cuenta.ifBlank { "—" }} · MRU: ${m.mru.ifBlank { "—" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
                             text = "Ref: ${m.marcaReferencia} · Detectada: ${m.marcaDetectada.ifEmpty { "—" }} · ${m.estadoLectura}",
                             style = MaterialTheme.typography.bodySmall,
                         )

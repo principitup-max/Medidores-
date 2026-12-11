@@ -3,6 +3,11 @@ package ec.gob.cnel.medidores.domain
 import ec.gob.cnel.medidores.protocol.catalog.BrandProfiles
 import ec.gob.cnel.medidores.protocol.catalog.ObisEntry
 import ec.gob.cnel.medidores.protocol.iec62056.Iec21
+import ec.gob.cnel.medidores.protocol.jn106.ManufacturerCommand
+import ec.gob.cnel.medidores.protocol.jn106.StarProtocol
+import ec.gob.cnel.medidores.protocol.jn106.StarResponseParser
+import ec.gob.cnel.medidores.transport.Jn106Transport
+import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier
 import ec.gob.cnel.medidores.transport.SerialConfig
 import ec.gob.cnel.medidores.transport.Transport
 import kotlinx.coroutines.CancellationException
@@ -56,16 +61,115 @@ class MeterSessionManager(
         meterId: String,
         obisList: List<ObisEntry>,
         config: SerialConfig = SerialConfig(),
+        expectedBrand: BrandClassifier.Brand? = null,
+        expectedBrandReference: String? = null,
     ): Flow<ReadSessionEvent> = flow {
         try {
+            // Never send a manufacturer command or a generic IEC request for a brand
+            // whose read protocol has not been implemented and validated in this APK.
+            if (expectedBrand != null &&
+                expectedBrand != BrandClassifier.Brand.UNKNOWN &&
+                BrandProfiles.of(expectedBrand) == null
+            ) {
+                throw IllegalStateException(
+                    "La marca ${expectedBrand.label} está identificada en el catálogo, " +
+                        "pero su protocolo de lectura aún no está implementado y validado. " +
+                        "No se abrió el puerto ni se enviaron comandos. Se requiere una captura " +
+                        "TX/RX del programa NBJN original para portar esta familia."
+                )
+            }
             transport.open(config)
             emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Transporte abierto (${config.baudRate} 8N1)")))
+
+            // The desktop configures the JN106 manufacturer before the meter session.
+            if (transport is Jn106Transport && expectedBrand != null && expectedBrand != BrandClassifier.Brand.UNKNOWN) {
+                val manufacturerTx = ManufacturerCommand.forBrand(expectedBrand, expectedBrandReference)
+                if (manufacturerTx != null) {
+                    transport.write(manufacturerTx)
+                    val wireTx = transport.encodeForLog(manufacturerTx)
+                    emit(ReadSessionEvent.FrameLogged(HexLogFrame("TX", Iec21.toHex(wireTx), printable(wireTx), "Configurar fabricante JN106: ${expectedBrandReference ?: expectedBrand.label}")))
+                    val manufacturerRx = transport.read(minOf(config.timeoutMs, 2000L), 256)
+                    emit(ReadSessionEvent.FrameLogged(HexLogFrame(if (manufacturerRx.isEmpty()) "INFO" else "RX", Iec21.toHex(manufacturerRx), printable(manufacturerRx), if (manufacturerRx.isEmpty()) "Sin respuesta de confirmación a AT+manufacturer; se continúa con identificación" else "Respuesta a configuración de fabricante JN106")))
+                }
+            }
+
+            // STAR/STAR34 use the dedicated frame from the desktop STARRead routine,
+            // not the IEC identification handshake. Capture raw replies for protocol validation.
+            if (expectedBrand == BrandClassifier.Brand.STAR || expectedBrand == BrandClassifier.Brand.STAR34) {
+                if (transport !is Jn106Transport) {
+                    throw IllegalStateException("STAR/STAR34 requiere la antena NBJN JN106 por USB.")
+                }
+                val starEntries = BrandProfiles.entriesFor(expectedBrand, obisList)
+                if (starEntries.isEmpty()) {
+                    throw IllegalStateException("El catálogo ${expectedBrand.label} no tiene registros seleccionados para probar.")
+                }
+                emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Protocolo ${expectedBrand.label} directo: sin handshake IEC. Se capturarán respuestas binarias sin convertirlas aún en lecturas.")))
+                var responseCount = 0
+                var receivedBytes = 0
+                for ((index, entry) in starEntries.withIndex()) {
+                    val request = StarProtocol.buildReadFrame(meterId, entry.obis)
+                    transport.write(request)
+                    val wireTx = transport.encodeForLog(request)
+                    emit(ReadSessionEvent.FrameLogged(HexLogFrame("TX", Iec21.toHex(wireTx), printable(wireTx), "STAR ${index + 1}/${starEntries.size} · OBIS ${entry.obis} · ${entry.nameEs}")))
+                    val response = transport.read(config.timeoutMs, 2048)
+                    if (response.isEmpty()) {
+                        emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "STAR ${entry.obis}: sin respuesta dentro de ${config.timeoutMs} ms")))
+                    } else {
+                        responseCount++
+                        receivedBytes += response.size
+                        val accumulator = StarResponseParser.Accumulator()
+                        var completeFrames = accumulator.append(response)
+                        var extraReads = 0
+                        while (completeFrames.isEmpty() && extraReads < 3) {
+                            val more = transport.read(250L, 2048)
+                            if (more.isEmpty()) break
+                            receivedBytes += more.size
+                            emit(ReadSessionEvent.FrameLogged(HexLogFrame("RX", Iec21.toHex(more), printable(more), "Continuación de respuesta STAR ${entry.obis}")))
+                            completeFrames = accumulator.append(more)
+                            extraReads++
+                        }
+                        emit(ReadSessionEvent.FrameLogged(HexLogFrame("RX", Iec21.toHex(response), printable(response), "Respuesta binaria STAR ${entry.obis} (${response.size} bytes)")))
+                        if (completeFrames.isEmpty()) {
+                            emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "STAR ${entry.obis}: respuesta incompleta o formato distinto al esperado")))
+                        } else {
+                            completeFrames.forEach { frame ->
+                                val reading = StarResponseParser.parseRegisterFrame(frame)
+                                if (reading != null && reading.obis == entry.obis) {
+                                    emit(ReadSessionEvent.ObisProgress(index + 1, starEntries.size, entry, reading.value, reading.checksumValid))
+                                    emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "STAR ${entry.obis}: valor ${reading.value}; checksum ${if (reading.checksumValid) "válido" else "no coincide"}")))
+                                } else {
+                                    emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "STAR ${entry.obis}: trama completa, pero no se pudo asociar OBIS/valor")))
+                                }
+                            }
+                        }
+                    }
+                }
+                emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Captura STAR terminada: ${starEntries.size} consultas, $responseCount respuestas, $receivedBytes bytes RX. No se inventaron valores; falta portar STAR_list_Rcv.")))
+                emit(ReadSessionEvent.Closed)
+                return@flow
+            }
 
             val idFrames = mutableListOf<HexLogFrame>()
             val identification = runCatching { identify(meterId, config) { idFrames.add(it) } }
             idFrames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
             val identified = identification.getOrThrow()
+            val detectedBrand = identified.brandClassification.brand
             emit(ReadSessionEvent.Identified(identified))
+
+            if (expectedBrand != null && expectedBrand != detectedBrand) {
+                val detail = if (detectedBrand == BrandClassifier.Brand.UNKNOWN) {
+                    "La marca declarada es ${expectedBrand.label}, pero el medidor no devolvió una identificación reconocida."
+                } else {
+                    "Marca declarada: ${expectedBrand.label}; marca detectada: ${detectedBrand.label}."
+                }
+                throw IllegalStateException("$detail Lectura detenida por discrepancia.")
+            }
+            if (detectedBrand == BrandClassifier.Brand.UNKNOWN) {
+                throw IllegalStateException("No se pudo identificar la marca del medidor. Se detuvo la lectura para evitar usar un protocolo incorrecto. Revisa la antena y exporta el PCAP.")
+            }
+            if (BrandProfiles.of(detectedBrand) == null) {
+                throw IllegalStateException("Marca ${detectedBrand.label} detectada, pero su protocolo de lectura todavía no está validado en esta APK. No se enviaron consultas OBIS.")
+            }
 
             // Trama ACK de modo C tras identificar (traza Multimarcas: XLE y NINGBO).
             val profile = BrandProfiles.of(identified.brandClassification.brand)
@@ -77,8 +181,12 @@ class MeterSessionManager(
                 ackFrames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
             }
 
-            val total = obisList.size
-            for ((idx, entry) in obisList.withIndex()) {
+            val selectedEntries = BrandProfiles.entriesFor(detectedBrand, obisList)
+            if (selectedEntries.isEmpty()) {
+                throw IllegalStateException("El catálogo de \${detectedBrand.label} no contiene equivalencias para los registros seleccionados. No se enviaron consultas.")
+            }
+            val total = selectedEntries.size
+            for ((idx, entry) in selectedEntries.withIndex()) {
                 val frames = mutableListOf<HexLogFrame>()
                 val result = runCatching { readObis(entry.obis, config) { frames.add(it) } }
                 frames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
@@ -96,7 +204,8 @@ class MeterSessionManager(
 
             val b0 = Iec21.buildCloseCommand()
             transport.write(b0)
-            emit(ReadSessionEvent.FrameLogged(HexLogFrame("TX", Iec21.toHex(b0), "B0", "Cierre de sesión IEC 62056-21")))
+            val wireB0 = transport.encodeForLog(b0)
+            emit(ReadSessionEvent.FrameLogged(HexLogFrame("TX", Iec21.toHex(wireB0), printable(wireB0), "Cierre de sesión IEC 62056-21")))
             emit(ReadSessionEvent.Closed)
         } catch (ce: CancellationException) {
             throw ce
@@ -213,7 +322,8 @@ class MeterSessionManager(
             // Cierre de sesión siempre que sea posible.
             val b0 = Iec21.buildCloseCommand()
             runCatching { transport.write(b0) }
-            log(HexLogFrame("TX", Iec21.toHex(b0), "B0", "Cierre sesión"))
+            val wireB0 = transport.encodeForLog(b0)
+            log(HexLogFrame("TX", Iec21.toHex(wireB0), printable(wireB0), "Cierre sesión"))
 
             return WriteOutcome(
                 obis = obis,
@@ -278,7 +388,8 @@ class MeterSessionManager(
         for (attempt in 1..attempts.coerceAtLeast(1)) {
             val attemptLabel = if (attempt == 1) label else "$label (reintento ${attempt - 1})"
             transport.write(tx)
-            log(HexLogFrame("TX", Iec21.toHex(tx), printable(tx), attemptLabel))
+            val wireTx = transport.encodeForLog(tx)
+            log(HexLogFrame("TX", Iec21.toHex(wireTx), printable(wireTx), attemptLabel))
             val rx = transport.read(config.timeoutMs, maxBytes)
             log(HexLogFrame(if (rx.isEmpty()) "ERROR" else "RX", Iec21.toHex(rx), printable(rx), "Respuesta $label"))
             last = rx

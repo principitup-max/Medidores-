@@ -2,7 +2,7 @@ package ec.gob.cnel.medidores.protocol.iec62056
 
 /**
  * Clasificador de marca según análisis de NBJN AMR (Sección 2.3 y NBJN_AMR_seleccion_de_marca).
- * La app no selecciona manualmente la marca: clasifica la respuesta del medidor.
+ * Clasifica respuestas IEC cuando están disponibles y admite marca explícita desde la columna Marca del Excel.
  */
 object BrandClassifier {
 
@@ -15,8 +15,17 @@ object BrandClassifier {
         XLE("X (XLE)", 2, VerificationStatus.CONFIRMED_TRACE),
         SUNRISE("SUNRISE", 3, VerificationStatus.CONFIRMED_CODE),
         WASION("WASION", 5, VerificationStatus.CONFIRMED_CODE),
+        WASION34("WASION34", null, VerificationStatus.PENDING_HARDWARE),
         SANXING("SANXING", 7, VerificationStatus.PENDING_HARDWARE),
         JIANAN("JIANAN", 1, VerificationStatus.PENDING_HARDWARE),
+        STAR("STAR", null, VerificationStatus.REVERSE_ENGINEERED),
+        STAR34("STAR34", null, VerificationStatus.REVERSE_ENGINEERED),
+        HEXING("HEXING", null, VerificationStatus.PENDING_HARDWARE),
+        CONTELECA("CONTELECA", null, VerificationStatus.PENDING_HARDWARE),
+        SONGHE("SONGHE", null, VerificationStatus.PENDING_HARDWARE),
+        SENTAI("SENTAI", null, VerificationStatus.PENDING_HARDWARE),
+        TRJ("TRJ", null, VerificationStatus.PENDING_HARDWARE),
+        JH("JH", null, VerificationStatus.PENDING_HARDWARE),
         UNKNOWN("Desconocida", null, VerificationStatus.UNCLASSIFIED),
     }
 
@@ -24,6 +33,7 @@ object BrandClassifier {
         CONFIRMED_TRACE,
         CONFIRMED_CODE,
         PENDING_HARDWARE,
+        REVERSE_ENGINEERED,
         UNCLASSIFIED,
     }
 
@@ -39,14 +49,40 @@ object BrandClassifier {
         val note: String = "",
     )
 
+    fun fromReference(value: String): Brand? {
+        val key = value.trim().uppercase().replace(Regex("[^A-Z0-9]"), "")
+        return when (key) {
+            "", "AUTO", "AUTOMATICO", "AUTOMATICA", "AUTODETECT" -> null
+            "NINGBO", "NINGBOJNM", "NB", "JNM" -> Brand.NINGBO
+            "XLE", "XILE", "X", "XXLE" -> Brand.XLE
+            "SUNRISE", "SUN" -> Brand.SUNRISE
+            "WASION", "WSE" -> Brand.WASION
+            "WASION34" -> Brand.WASION34
+            "SANXING", "AUX" -> Brand.SANXING
+            "JIANAN", "JN" -> Brand.JIANAN
+            "STAR" -> Brand.STAR
+            "STAR34" -> Brand.STAR34
+            "HEXING" -> Brand.HEXING
+            "CONTELECA" -> Brand.CONTELECA
+            "SONGHE" -> Brand.SONGHE
+            "SENTAI" -> Brand.SENTAI
+            "TRJ" -> Brand.TRJ
+            "JH" -> Brand.JH
+            else -> Brand.UNKNOWN
+        }
+    }
+
     fun classifyBytes(bytes: ByteArray): BrandResult {
         if (bytes.isEmpty()) {
             return BrandResult(Brand.UNKNOWN, note = "Respuesta vacía")
         }
         if (bytes[0] == Iec21.NAK) {
+            // NAK is a negative-acknowledgement control byte, not a unique manufacturer ID.
+            // JIANAN and NINGBO share an internal code in the legacy catalog, so this byte
+            // alone must never be used to guess JIANAN.
             return BrandResult(
-                brand = Brand.JIANAN,
-                note = "Detectado byte 0x15 (código 1 compartido con NINGBO; pendiente verificar en hardware).",
+                brand = Brand.UNKNOWN,
+                note = "Respuesta NAK (0x15): no identifica de forma única al fabricante.",
             )
         }
         val firstLine = bytes.toString(Charsets.US_ASCII)
