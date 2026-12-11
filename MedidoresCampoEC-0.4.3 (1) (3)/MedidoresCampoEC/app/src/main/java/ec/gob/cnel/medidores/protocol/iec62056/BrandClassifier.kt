@@ -52,7 +52,7 @@ object BrandClassifier {
         val key = value.trim().uppercase().replace(Regex("[^A-Z0-9]"), "")
         return when (key) {
             "", "AUTO", "AUTOMATICO", "AUTOMATICA", "AUTODETECT" -> null
-            "NINGBO", "NINGBOJNM", "NB", "JNM" -> Brand.NINGBO
+            "NINGBO", "NINGBOJNM", "NB", "JNM", "JNM34", "JNMCNEL105BR", "JNMCNEL109F", "JNMCNEL149A", "JNMCNELCORP", "JNMCNELEOR" -> Brand.NINGBO
             "XLE", "XILE", "X", "XXLE" -> Brand.XLE
             "SUNRISE", "SUN" -> Brand.SUNRISE
             "WASION", "WSE" -> Brand.WASION
