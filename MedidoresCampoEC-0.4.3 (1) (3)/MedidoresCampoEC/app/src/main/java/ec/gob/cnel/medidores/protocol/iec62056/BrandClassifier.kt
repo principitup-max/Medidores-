@@ -39,6 +39,20 @@ object BrandClassifier {
         val note: String = "",
     )
 
+    fun fromReference(value: String): Brand? {
+        val key = value.trim().uppercase().replace(Regex("[^A-Z0-9]"), "")
+        return when (key) {
+            "", "AUTO", "AUTOMATICO", "AUTOMATICA", "AUTODETECT" -> null
+            "NINGBO", "NB", "JNM" -> Brand.NINGBO
+            "XLE", "XILE", "X" -> Brand.XLE
+            "SUNRISE", "SUN" -> Brand.SUNRISE
+            "WASION", "WSE" -> Brand.WASION
+            "SANXING", "AUX" -> Brand.SANXING
+            "JIANAN", "JN" -> Brand.JIANAN
+            else -> null
+        }
+    }
+
     fun classifyBytes(bytes: ByteArray): BrandResult {
         if (bytes.isEmpty()) {
             return BrandResult(Brand.UNKNOWN, note = "Respuesta vacía")
