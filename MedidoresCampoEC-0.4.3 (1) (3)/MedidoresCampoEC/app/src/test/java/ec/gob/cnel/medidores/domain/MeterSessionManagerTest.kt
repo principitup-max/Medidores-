@@ -129,4 +129,32 @@ class MeterSessionManagerTest {
         val ack = ec.gob.cnel.medidores.protocol.iec62056.Iec21.MODE_C_ACK
         assertTrue(t.written.any { it.contentEquals(ack) })
     }
+
+    @Test
+    fun `marcas sin protocolo validado no abren puerto ni envian comandos`() {
+        val pendingBrands = listOf(
+            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.WASION34,
+            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.SANXING,
+            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.JIANAN,
+            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.HEXING,
+            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.CONTELECA,
+            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.SONGHE,
+            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.SENTAI,
+            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.TRJ,
+            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.JH,
+        )
+
+        pendingBrands.forEach { brand ->
+            val transport = FakeTransport(mutableListOf())
+            val events = runBlocking {
+                MeterSessionManager(transport)
+                    .runIdentificationAndRead("123456789012", emptyList(), expectedBrand = brand)
+                    .toList()
+            }
+            assertTrue(events.any { it is ReadSessionEvent.Failed })
+            assertFalse(transport.isOpen)
+            assertTrue(transport.written.isEmpty())
+        }
+    }
+
 }
