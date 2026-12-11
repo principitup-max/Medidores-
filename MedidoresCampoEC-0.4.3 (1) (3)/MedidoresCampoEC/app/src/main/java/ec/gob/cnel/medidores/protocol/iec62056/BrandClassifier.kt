@@ -77,9 +77,12 @@ object BrandClassifier {
             return BrandResult(Brand.UNKNOWN, note = "Respuesta vacía")
         }
         if (bytes[0] == Iec21.NAK) {
+            // NAK is a negative-acknowledgement control byte, not a unique manufacturer ID.
+            // JIANAN and NINGBO share an internal code in the legacy catalog, so this byte
+            // alone must never be used to guess JIANAN.
             return BrandResult(
-                brand = Brand.JIANAN,
-                note = "Detectado byte 0x15 (código 1 compartido con NINGBO; pendiente verificar en hardware).",
+                brand = Brand.UNKNOWN,
+                note = "Respuesta NAK (0x15): no identifica de forma única al fabricante.",
             )
         }
         val firstLine = bytes.toString(Charsets.US_ASCII)
