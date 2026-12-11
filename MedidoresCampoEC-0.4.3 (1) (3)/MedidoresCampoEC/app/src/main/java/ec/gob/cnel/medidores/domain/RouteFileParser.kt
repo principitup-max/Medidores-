@@ -167,41 +167,64 @@ object RouteFileParser {
         return (col - 1).coerceAtLeast(0)
     }
 
+    private fun normalizeHeader(value: String): String =
+        java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\p{Mn}+"), "")
+            .lowercase()
+            .replace(Regex("[^a-z0-9]"), "")
+
+    private fun normalizeBrand(value: String): String {
+        val key = normalizeHeader(value)
+        return when (key) {
+            "", "auto", "automatico", "automatica", "autodetect", "sinmarca", "desconocida" -> "AUTO"
+            "ningbo", "nb", "jnm" -> "NINGBO"
+            "xle", "xile", "x" -> "XLE"
+            "sunrise", "sun" -> "SUNRISE"
+            "wasion", "wse" -> "WASION"
+            "sanxing", "sangxing", "aux" -> "SANXING"
+            "jianan", "jn" -> "JIANAN"
+            else -> value.trim().uppercase()
+        }
+    }
+
     private fun rowsToEntities(rows: List<List<String>>): List<MedidorEntity> {
         if (rows.isEmpty()) return emptyList()
-        val firstRowLower = rows.first().map { it.lowercase() }
-        val hasHeader = firstRowLower.any {
-            it.contains("medidor") || it.contains("serie") || it.contains("numero") || it.contains("id")
+        val headers = rows.first().map(::normalizeHeader)
+        val hasHeader = headers.any { h ->
+            h.contains("medidor") || h.contains("serie") || h.contains("numero") ||
+                h == "id" || h.contains("marca") || h == "mru" || h.contains("cuenta")
         }
 
-        val idIdx = if (hasHeader) {
-            firstRowLower.indexOfFirst {
-                it.contains("medidor") || it.contains("serie") || it.contains("numero") || it == "id"
-            }.coerceAtLeast(0)
-        } else 0
+        fun column(vararg aliases: String): Int {
+            val normalized = aliases.map(::normalizeHeader)
+            return headers.indexOfFirst { header ->
+                normalized.any { alias -> header == alias || header.contains(alias) }
+            }
+        }
 
-        val brandIdx = if (hasHeader) {
-            firstRowLower.indexOfFirst { it.contains("marca") || it.contains("brand") }
-        } else 1
+        val idIdx = if (hasHeader) column(
+            "numeromedidor", "medidor", "numeroserie", "serie", "serial", "meterid", "idmedidor", "id"
+        ) else 0
+        require(idIdx >= 0) { "No se encontró la columna del número de medidor." }
 
-        val latIdx = if (hasHeader) {
-            firstRowLower.indexOfFirst { it.contains("lat") }
-        } else 2
-
-        val lonIdx = if (hasHeader) {
-            firstRowLower.indexOfFirst { it.contains("lon") || it.contains("lng") }
-        } else 3
+        val brandIdx = if (hasHeader) column("marca", "fabricante", "brand", "manufacturer") else 1
+        val accountIdx = if (hasHeader) column("cuenta", "cuentacontrato", "suministro", "contrato", "account") else -1
+        val mruIdx = if (hasHeader) column("mru", "unidadlectura", "rutalectura", "ruta", "porcion") else -1
+        val latIdx = if (hasHeader) column("latitud", "latitude", "lat") else 2
+        val lonIdx = if (hasHeader) column("longitud", "longitude", "lon", "lng") else 3
 
         val dataRows = if (hasHeader) rows.drop(1) else rows
         return dataRows.mapNotNull { cols ->
             val rawId = cols.getOrNull(idIdx)?.trim()?.replace(Regex("[^a-zA-Z0-9]"), "") ?: ""
             if (rawId.isEmpty()) return@mapNotNull null
-            val rawBrand = cols.getOrNull(brandIdx)?.trim()?.takeIf { it.isNotEmpty() } ?: "AUTO"
+            val rawBrand = cols.getOrNull(brandIdx).orEmpty().ifBlank { "AUTO" }
             val lat = cols.getOrNull(latIdx)?.replace(',', '.')?.toDoubleOrNull()
             val lon = cols.getOrNull(lonIdx)?.replace(',', '.')?.toDoubleOrNull()
             MedidorEntity(
                 numeroSerie = rawId,
-                marcaReferencia = rawBrand,
+                marcaReferencia = normalizeBrand(rawBrand),
+                cuenta = cols.getOrNull(accountIdx).orEmpty().trim(),
+                mru = cols.getOrNull(mruIdx).orEmpty().trim(),
                 latitud = lat,
                 longitud = lon,
                 estadoLectura = "PENDIENTE",
