@@ -52,6 +52,21 @@ La implementación Android de este constructor está aislada en `protocol/jn106/
 
 La APK tiene ahora un modo de diagnóstico STAR/STAR34 que envía las consultas primarias y puede mostrar valores si la respuesta coincide con el formato reconstruido. La lectura todavía requiere validación física y comparación con el programa de PC; no se declara certificada.
 
+
+## Inventario de familias y tablas Access
+
+La tabla de sistema `MSysObjects` permitió localizar tablas de fabricantes/modelos en `database.mdb`, entre ellas:
+
+- `XILE`
+- `JNM`, `JNM34`, `JNMCNEL105BR`, `JNMCNEL109F`, `JNMCNEL149A`, `JNMCNELCORP`, `JNMCNELEOR`
+- `SANXING`
+- `STAR`, `STAR34`
+- `SUNRISE`
+- `TRJ`
+- `WASION`, `WASION34`
+
+El PDB también conserva rutinas específicas como `JNMRead`, `JNMLoadProfile`, `SUNRISERead`, `SUNRISEEventAndLoadProfile`, `TRJRead`, `TRJ_list_Rcv`, `XLEPassword` y `XLELoadProfile`. La existencia de una tabla o rutina no significa que su protocolo ya esté implementado en Android. Las familias adicionales se están inventariando y deben portarse una por una con sus registros y respuestas reales.
+
 ## Detección automática
 
 La aplicación de PC contiene selección explícita del fabricante mediante `setMeterBrand`. No se encontró evidencia suficiente para afirmar que el ejecutable implemente un modo universal de autodetección STAR. La APK conserva AUTO como opción de importación, pero la autodetección entre protocolos debe implementarse mediante pruebas controladas y respuestas verificables, no por el nombre del medidor.
