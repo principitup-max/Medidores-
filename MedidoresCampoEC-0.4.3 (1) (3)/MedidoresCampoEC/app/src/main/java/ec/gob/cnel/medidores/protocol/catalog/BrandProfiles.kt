@@ -24,4 +24,67 @@ object BrandProfiles {
     )
 
     fun of(brand: Brand): BrandProfile? = profiles[brand]
+
+    /**
+     * Traduce las selecciones funcionales del catálogo base XLE al código OBIS
+     * que figura en el catálogo extraído del programa NBJN para cada fabricante.
+     * Los registros sin equivalencia confirmada se omiten: no se debe inventar un OBIS.
+     */
+    fun entriesFor(brand: Brand, requested: List<ObisEntry>): List<ObisEntry> {
+        val source = when (brand) {
+            Brand.XLE -> BrandCatalog.XLE
+            Brand.NINGBO -> BrandCatalog.NINGBO
+            Brand.SUNRISE -> BrandCatalog.SUNRISE
+            Brand.WASION -> BrandCatalog.WASION
+            else -> return emptyList()
+        }
+        val mapping = when (brand) {
+            Brand.XLE -> mapOf(
+                "1.8.0" to "1.8.0",
+                "00030000" to "00030000",
+                "1.6.0*0" to "1.6.0*0",
+                "02010100" to "02010100",
+                "02020100" to "02020100",
+                "08900001" to "08900001",
+            )
+            Brand.NINGBO -> mapOf(
+                "1.8.0" to "1.8.0",
+                "00030000" to "3.8.0",
+                "1.6.0*0" to "1.6.0*0",
+                "02010100" to "32.7",
+                "02020100" to "31.7",
+            )
+            Brand.SUNRISE -> mapOf(
+                "1.8.0" to "1.8.0",
+                "00030000" to "3.8.0",
+                "1.6.0*0" to "1.6.0*0",
+                "02010100" to "32.7",
+                "02020100" to "31.7",
+            )
+            Brand.WASION -> mapOf(
+                "1.8.0" to "1.8.0",
+                "1.6.0*0" to "1.6.0",
+                "02010100" to "32.7.0",
+                "02020100" to "31.7.0",
+            )
+            else -> emptyMap()
+        }
+        val byObis = source.associateBy { it.obis }
+        return requested.mapNotNull { selected ->
+            val targetObis = mapping[selected.obis] ?: return@mapNotNull null
+            val register = byObis[targetObis] ?: return@mapNotNull null
+            if (register.clase.equals("reset", ignoreCase = true) ||
+                register.clase.contains("event", ignoreCase = true) ||
+                register.obis.equals("MeterNo", ignoreCase = true) ||
+                register.obis.equals("DateTime", ignoreCase = true)
+            ) return@mapNotNull null
+            ObisEntry(
+                obis = register.obis,
+                nameEs = register.nombreEn.ifBlank { selected.nameEs },
+                unit = selected.unit,
+                catalogFamily = brand.label,
+                readOnly = true,
+            )
+        }
+    }
 }
