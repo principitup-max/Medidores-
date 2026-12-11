@@ -5,6 +5,7 @@ import ec.gob.cnel.medidores.protocol.catalog.ObisEntry
 import ec.gob.cnel.medidores.protocol.iec62056.Iec21
 import ec.gob.cnel.medidores.protocol.jn106.ManufacturerCommand
 import ec.gob.cnel.medidores.protocol.jn106.StarProtocol
+import ec.gob.cnel.medidores.protocol.jn106.StarResponseParser
 import ec.gob.cnel.medidores.transport.Jn106Transport
 import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier
 import ec.gob.cnel.medidores.transport.SerialConfig
@@ -103,7 +104,9 @@ class MeterSessionManager(
                     } else {
                         responseCount++
                         receivedBytes += response.size
-                        emit(ReadSessionEvent.FrameLogged(HexLogFrame("RX", Iec21.toHex(response), printable(response), "Respuesta binaria STAR ${entry.obis} (${response.size} bytes; pendiente decodificador)")))
+                        val completeFrames = StarResponseParser.extractFrames(response)
+                        emit(ReadSessionEvent.FrameLogged(HexLogFrame("RX", Iec21.toHex(response), printable(response), "Respuesta binaria STAR ${entry.obis} (${response.size} bytes)")))
+                        emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", if (completeFrames.isEmpty()) "STAR ${entry.obis}: bytes recibidos, pero no forman una trama completa según STAR_list_Rcv" else "STAR ${entry.obis}: ${completeFrames.size} trama(s) completa(s); decodificación de valor pendiente")))
                     }
                 }
                 emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Captura STAR terminada: ${starEntries.size} consultas, $responseCount respuestas, $receivedBytes bytes RX. No se inventaron valores; falta portar STAR_list_Rcv.")))
