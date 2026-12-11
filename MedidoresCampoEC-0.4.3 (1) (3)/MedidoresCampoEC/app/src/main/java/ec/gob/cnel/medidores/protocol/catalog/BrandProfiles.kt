@@ -1,6 +1,7 @@
 package ec.gob.cnel.medidores.protocol.catalog
 
 import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand
+import ec.gob.cnel.medidores.protocol.jn106.StarCatalog
 
 /**
  * Perfil por marca según el Multimarcas NBJN AMR.
@@ -22,6 +23,8 @@ object BrandProfiles {
         Brand.NINGBO to BrandProfile(Brand.NINGBO, "1.8.0", needsModeAck = true, registerCount = BrandCatalog.NINGBO.size),
         Brand.SUNRISE to BrandProfile(Brand.SUNRISE, "1.8.0", needsModeAck = false, registerCount = BrandCatalog.SUNRISE.size),
         Brand.WASION to BrandProfile(Brand.WASION, "1.8.0", needsModeAck = false, registerCount = BrandCatalog.WASION.size),
+        Brand.STAR to BrandProfile(Brand.STAR, "99.3.0", needsModeAck = false, registerCount = StarCatalog.STAR.size),
+        Brand.STAR34 to BrandProfile(Brand.STAR34, "99.3.0", needsModeAck = false, registerCount = StarCatalog.STAR34.size),
     )
 
     fun of(brand: Brand): BrandProfile? = profiles[brand]
@@ -31,12 +34,40 @@ object BrandProfiles {
      * que figura en el catálogo extraído del programa NBJN para cada fabricante.
      * Los registros sin equivalencia confirmada se omiten: no se debe inventar un OBIS.
      */
+    private fun entriesForStar(brand: Brand, requested: List<ObisEntry>): List<ObisEntry> {
+        val source = if (brand == Brand.STAR34) StarCatalog.STAR34 else StarCatalog.STAR
+        val mapping = mapOf(
+            "1.8.0" to "99.3.0",
+            "00030000" to "3.8.0",
+            "1.6.0*0" to "1.6.0",
+            "02010100" to "32.7.0",
+            "02020100" to "31.7.0",
+            "02010200" to "52.7.0",
+            "02020200" to "51.7.0",
+            "02010300" to "72.7.0",
+            "02020300" to "71.7.0",
+        )
+        val byObis = source.associateBy { it.obis }
+        return requested.mapNotNull { selected ->
+            val target = mapping[selected.obis] ?: return@mapNotNull null
+            val register = byObis[target] ?: return@mapNotNull null
+            ObisEntry(
+                obis = register.obis,
+                nameEs = register.nombreEs.ifBlank { register.nombreEn },
+                unit = selected.unit,
+                catalogFamily = brand.label,
+                readOnly = true,
+            )
+        }
+    }
+
     fun entriesFor(brand: Brand, requested: List<ObisEntry>): List<ObisEntry> {
         val source = when (brand) {
             Brand.XLE -> BrandCatalog.XLE
             Brand.NINGBO -> BrandCatalog.NINGBO
             Brand.SUNRISE -> BrandCatalog.SUNRISE
             Brand.WASION -> BrandCatalog.WASION
+            Brand.STAR, Brand.STAR34 -> return entriesForStar(brand, requested)
             else -> return emptyList()
         }
         val mapping = when (brand) {
