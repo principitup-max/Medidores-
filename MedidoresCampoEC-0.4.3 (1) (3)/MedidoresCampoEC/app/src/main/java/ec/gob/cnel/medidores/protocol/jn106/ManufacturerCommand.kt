@@ -52,6 +52,10 @@ object ManufacturerCommand {
         return when (key) {
             "XLE", "XXLE" -> "XILE"
             "NB", "JNM", "JNM34", "NINGBOJNM", "JNMCNEL105BR", "JNMCNEL109F", "JNMCNEL149A", "JNMCNELCORP", "JNMCNELEOR" -> "NINGBO"
+            "WSE" -> "WASION"
+            "SUN" -> "SUNRISE"
+            "AUX" -> "SANXING"
+            "JN" -> "JIANAN"
             else -> key
         }
     }
