@@ -3,6 +3,8 @@ package ec.gob.cnel.medidores.domain
 import ec.gob.cnel.medidores.protocol.catalog.BrandProfiles
 import ec.gob.cnel.medidores.protocol.catalog.ObisEntry
 import ec.gob.cnel.medidores.protocol.iec62056.Iec21
+import ec.gob.cnel.medidores.protocol.jn106.ManufacturerCommand
+import ec.gob.cnel.medidores.transport.Jn106Transport
 import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier
 import ec.gob.cnel.medidores.transport.SerialConfig
 import ec.gob.cnel.medidores.transport.Transport
@@ -58,10 +60,23 @@ class MeterSessionManager(
         obisList: List<ObisEntry>,
         config: SerialConfig = SerialConfig(),
         expectedBrand: BrandClassifier.Brand? = null,
+        expectedBrandReference: String? = null,
     ): Flow<ReadSessionEvent> = flow {
         try {
             transport.open(config)
             emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Transporte abierto (${config.baudRate} 8N1)")))
+
+            // The desktop configures the JN106 manufacturer before the meter session.
+            if (transport is Jn106Transport && expectedBrand != null && expectedBrand != BrandClassifier.Brand.UNKNOWN) {
+                val manufacturerTx = ManufacturerCommand.forBrand(expectedBrand, expectedBrandReference)
+                if (manufacturerTx != null) {
+                    transport.write(manufacturerTx)
+                    val wireTx = transport.encodeForLog(manufacturerTx)
+                    emit(ReadSessionEvent.FrameLogged(HexLogFrame("TX", Iec21.toHex(wireTx), printable(wireTx), "Configurar fabricante JN106: ${expectedBrandReference ?: expectedBrand.label}")))
+                    val manufacturerRx = transport.read(minOf(config.timeoutMs, 2000L), 256)
+                    emit(ReadSessionEvent.FrameLogged(HexLogFrame(if (manufacturerRx.isEmpty()) "INFO" else "RX", Iec21.toHex(manufacturerRx), printable(manufacturerRx), if (manufacturerRx.isEmpty()) "Sin respuesta de confirmación a AT+manufacturer; se continúa con identificación" else "Respuesta a configuración de fabricante JN106")))
+                }
+            }
 
             val idFrames = mutableListOf<HexLogFrame>()
             val identification = runCatching { identify(meterId, config) { idFrames.add(it) } }
@@ -118,7 +133,8 @@ class MeterSessionManager(
 
             val b0 = Iec21.buildCloseCommand()
             transport.write(b0)
-            emit(ReadSessionEvent.FrameLogged(HexLogFrame("TX", Iec21.toHex(b0), "B0", "Cierre de sesión IEC 62056-21")))
+            val wireB0 = transport.encodeForLog(b0)
+            emit(ReadSessionEvent.FrameLogged(HexLogFrame("TX", Iec21.toHex(wireB0), printable(wireB0), "Cierre de sesión IEC 62056-21")))
             emit(ReadSessionEvent.Closed)
         } catch (ce: CancellationException) {
             throw ce
@@ -235,7 +251,8 @@ class MeterSessionManager(
             // Cierre de sesión siempre que sea posible.
             val b0 = Iec21.buildCloseCommand()
             runCatching { transport.write(b0) }
-            log(HexLogFrame("TX", Iec21.toHex(b0), "B0", "Cierre sesión"))
+            val wireB0 = transport.encodeForLog(b0)
+            log(HexLogFrame("TX", Iec21.toHex(wireB0), printable(wireB0), "Cierre sesión"))
 
             return WriteOutcome(
                 obis = obis,
@@ -300,7 +317,8 @@ class MeterSessionManager(
         for (attempt in 1..attempts.coerceAtLeast(1)) {
             val attemptLabel = if (attempt == 1) label else "$label (reintento ${attempt - 1})"
             transport.write(tx)
-            log(HexLogFrame("TX", Iec21.toHex(tx), printable(tx), attemptLabel))
+            val wireTx = transport.encodeForLog(tx)
+            log(HexLogFrame("TX", Iec21.toHex(wireTx), printable(wireTx), attemptLabel))
             val rx = transport.read(config.timeoutMs, maxBytes)
             log(HexLogFrame(if (rx.isEmpty()) "ERROR" else "RX", Iec21.toHex(rx), printable(rx), "Respuesta $label"))
             last = rx
