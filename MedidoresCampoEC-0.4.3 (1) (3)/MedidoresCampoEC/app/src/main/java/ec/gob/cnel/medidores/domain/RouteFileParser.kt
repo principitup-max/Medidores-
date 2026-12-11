@@ -203,7 +203,7 @@ object RouteFileParser {
         }
 
         val idIdx = if (hasHeader) column(
-            "numeromedidor", "medidor", "numeroserie", "serie", "serial", "meterid", "idmedidor", "id"
+            "numeromedidor", "nummedidor", "medidor", "numeroserie", "serie", "serial", "meterid", "idmedidor", "numero", "num", "id"
         ) else 0
         require(idIdx >= 0) { "No se encontró la columna del número de medidor." }
 
