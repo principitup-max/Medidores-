@@ -4,15 +4,18 @@ package ec.gob.cnel.medidores.protocol.jn106
  * STAR frame builder reconstructed from Cfreeread::STARRead in the supplied
  * NBJN desktop PDB/EXE.
  *
- * The OBIS/data identifier is the raw byte sequence stored by the desktop
- * database, not a printable dotted OBIS label. Its actual STAR catalog values
- * must be imported before this builder is used for production reads.
+ * The OBIS/data identifier is the printable dotted string stored in the desktop
+ * STAR/STAR34 table (for example 99.3.0). The desktop copies its ASCII characters
+ * to bytes and adds 0x33 to each byte before appending them to the frame.
  */
 object StarProtocol {
     private val fixedHeader = byteArrayOf(
         0x86.toByte(), 0x87.toByte(), 0x33, 0x34, 0x85.toByte(), 0x64, 0x35,
     )
     private val fixedTail = byteArrayOf(0x5B, 0x5C, 0x36)
+
+    fun buildReadFrame(meterAddress: String, obisCode: String): ByteArray =
+        buildReadFrame(meterAddress, obisCode.toByteArray(Charsets.US_ASCII))
 
     fun buildReadFrame(meterAddress: String, dataIdentifier: ByteArray): ByteArray {
         require(meterAddress.length == 12 && meterAddress.all { it in '0'..'9' }) {
