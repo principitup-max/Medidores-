@@ -49,4 +49,17 @@ class BrandProfilesTest {
         assertFalse(wasion.contains("00030000"))
     }
 
+    @Test
+    fun `STAR y STAR34 usan sus OBIS propios y STAR34 incluye fase C`() {
+        val requested = ObisCatalog.defaultXileSelection
+        val star = BrandProfiles.entriesFor(Brand.STAR, requested).map { it.obis }.toSet()
+        val star34 = BrandProfiles.entriesFor(Brand.STAR34, requested).map { it.obis }.toSet()
+
+        assertTrue(star.containsAll(setOf("99.3.0", "3.8.0", "1.6.0", "32.7.0", "31.7.0", "52.7.0", "51.7.0")))
+        assertFalse(star.contains("72.7.0"))
+        assertTrue(star34.containsAll(setOf("72.7.0", "71.7.0")))
+        assertEquals("99.3.0", BrandProfiles.of(Brand.STAR)?.totalKwhObis)
+        assertEquals("99.3.0", BrandProfiles.of(Brand.STAR34)?.totalKwhObis)
+    }
+
 }
