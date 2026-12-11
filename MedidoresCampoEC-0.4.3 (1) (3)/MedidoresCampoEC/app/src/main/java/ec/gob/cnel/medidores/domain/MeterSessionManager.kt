@@ -70,11 +70,16 @@ class MeterSessionManager(
             val detectedBrand = identified.brandClassification.brand
             emit(ReadSessionEvent.Identified(identified))
 
+            if (expectedBrand != null && expectedBrand != detectedBrand) {
+                val detail = if (detectedBrand == BrandClassifier.Brand.UNKNOWN) {
+                    "La marca declarada es ${expectedBrand.label}, pero el medidor no devolvió una identificación reconocida."
+                } else {
+                    "Marca declarada: ${expectedBrand.label}; marca detectada: ${detectedBrand.label}."
+                }
+                throw IllegalStateException("$detail Lectura detenida por discrepancia.")
+            }
             if (detectedBrand == BrandClassifier.Brand.UNKNOWN) {
                 throw IllegalStateException("No se pudo identificar la marca del medidor. Se detuvo la lectura para evitar usar un protocolo incorrecto. Revisa la antena y exporta el PCAP.")
-            }
-            if (expectedBrand != null && expectedBrand != detectedBrand) {
-                throw IllegalStateException("Marca del Excel: ${expectedBrand.label}; marca detectada: ${detectedBrand.label}. Lectura detenida por discrepancia.")
             }
             if (BrandProfiles.of(detectedBrand) == null) {
                 throw IllegalStateException("Marca ${detectedBrand.label} detectada, pero su protocolo de lectura todavía no está validado en esta APK. No se enviaron consultas OBIS.")
