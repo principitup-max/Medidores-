@@ -104,9 +104,31 @@ class MeterSessionManager(
                     } else {
                         responseCount++
                         receivedBytes += response.size
-                        val completeFrames = StarResponseParser.extractFrames(response)
+                        val accumulator = StarResponseParser.Accumulator()
+                        var completeFrames = accumulator.append(response)
+                        var extraReads = 0
+                        while (completeFrames.isEmpty() && extraReads < 3) {
+                            val more = transport.read(250L, 2048)
+                            if (more.isEmpty()) break
+                            receivedBytes += more.size
+                            emit(ReadSessionEvent.FrameLogged(HexLogFrame("RX", Iec21.toHex(more), printable(more), "Continuación de respuesta STAR ${entry.obis}")))
+                            completeFrames = accumulator.append(more)
+                            extraReads++
+                        }
                         emit(ReadSessionEvent.FrameLogged(HexLogFrame("RX", Iec21.toHex(response), printable(response), "Respuesta binaria STAR ${entry.obis} (${response.size} bytes)")))
-                        emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", if (completeFrames.isEmpty()) "STAR ${entry.obis}: bytes recibidos, pero no forman una trama completa según STAR_list_Rcv" else "STAR ${entry.obis}: ${completeFrames.size} trama(s) completa(s); decodificación de valor pendiente")))
+                        if (completeFrames.isEmpty()) {
+                            emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "STAR ${entry.obis}: respuesta incompleta o formato distinto al esperado")))
+                        } else {
+                            completeFrames.forEach { frame ->
+                                val reading = StarResponseParser.parseRegisterFrame(frame)
+                                if (reading != null && reading.obis == entry.obis) {
+                                    emit(ReadSessionEvent.ObisProgress(index + 1, starEntries.size, entry, reading.value, reading.checksumValid))
+                                    emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "STAR ${entry.obis}: valor ${reading.value}; checksum ${if (reading.checksumValid) "válido" else "no coincide"}")))
+                                } else {
+                                    emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "STAR ${entry.obis}: trama completa, pero no se pudo asociar OBIS/valor")))
+                                }
+                            }
+                        }
                     }
                 }
                 emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Captura STAR terminada: ${starEntries.size} consultas, $responseCount respuestas, $receivedBytes bytes RX. No se inventaron valores; falta portar STAR_list_Rcv.")))
