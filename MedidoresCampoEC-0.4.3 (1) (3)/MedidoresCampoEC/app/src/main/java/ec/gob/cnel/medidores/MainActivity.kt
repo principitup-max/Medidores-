@@ -247,7 +247,7 @@ fun MedidoresApp() {
                 chosenEntries,
                 serialConfig,
                 expectedBrand = routeMeters.firstOrNull { it.numeroSerie == targetMeterId }
-                    ?.marcaReferencia?.let(BrandClassifier::fromReference),
+                    ?.marcaReferencia?.let { BrandClassifier.fromReference(it) },
             ).collect { event ->
                 when (event) {
                     is ReadSessionEvent.Identified -> identification = event.info
