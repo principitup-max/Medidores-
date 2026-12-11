@@ -35,6 +35,7 @@ object ManufacturerCommand {
                 BrandClassifier.Brand.SUNRISE -> "SUNRISE"
                 BrandClassifier.Brand.WASION -> "WASION"
                 BrandClassifier.Brand.STAR -> "STAR"
+                BrandClassifier.Brand.STAR34 -> "STAR34"
                 BrandClassifier.Brand.SANXING -> "SANXING"
                 BrandClassifier.Brand.JIANAN -> "JIANAN"
                 BrandClassifier.Brand.TRJ -> "TRJ"
