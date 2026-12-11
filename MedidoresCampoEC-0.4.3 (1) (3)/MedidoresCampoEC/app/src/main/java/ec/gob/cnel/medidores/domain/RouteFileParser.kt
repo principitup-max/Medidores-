@@ -169,7 +169,7 @@ object RouteFileParser {
 
     private fun normalizeHeader(value: String): String =
         java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFD)
-            .replace(Regex("\p{Mn}+"), "")
+            .replace(Regex("\\p{Mn}+"), "")
             .lowercase()
             .replace(Regex("[^a-z0-9]"), "")
 
