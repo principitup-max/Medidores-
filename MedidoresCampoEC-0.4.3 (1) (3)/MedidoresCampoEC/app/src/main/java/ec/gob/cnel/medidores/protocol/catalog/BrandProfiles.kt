@@ -7,8 +7,8 @@ import ec.gob.cnel.medidores.protocol.jn106.StarCatalog
  * Perfil por marca según el Multimarcas NBJN AMR.
  * - totalKwhObis: registro de kWh total. En IEC 62056-21 Modo C es 1.8.0 en XLE, NINGBO, SUNRISE y WASION.
  * - needsModeAck: se envía ACK "0 6 1" tras la identificación. Confirmado en la traza Log de XLE y NINGBO.
- * STAR ya tiene rutina de trama reconstruida del ejecutable (STARRead), pero su catálogo binario
- * y parser de respuesta aún no están portados/validados. No habilitar lecturas hasta completar ambos.
+ * STAR/STAR34 ya tienen sus registros primarios extraídos de database.mdb y el constructor STARRead.
+ * El parser de respuesta y la validación física con JN106 siguen pendientes.
  */
 data class BrandProfile(
     val brand: Brand,
