@@ -49,7 +49,7 @@ object BrandClassifier {
             "WASION", "WSE" -> Brand.WASION
             "SANXING", "AUX" -> Brand.SANXING
             "JIANAN", "JN" -> Brand.JIANAN
-            else -> null
+            else -> Brand.UNKNOWN
         }
     }
 
