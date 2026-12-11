@@ -3,6 +3,7 @@ package ec.gob.cnel.medidores.domain
 import ec.gob.cnel.medidores.protocol.catalog.BrandProfiles
 import ec.gob.cnel.medidores.protocol.catalog.ObisEntry
 import ec.gob.cnel.medidores.protocol.iec62056.Iec21
+import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier
 import ec.gob.cnel.medidores.transport.SerialConfig
 import ec.gob.cnel.medidores.transport.Transport
 import kotlinx.coroutines.CancellationException
@@ -56,6 +57,7 @@ class MeterSessionManager(
         meterId: String,
         obisList: List<ObisEntry>,
         config: SerialConfig = SerialConfig(),
+        expectedBrand: BrandClassifier.Brand? = null,
     ): Flow<ReadSessionEvent> = flow {
         try {
             transport.open(config)
@@ -65,7 +67,18 @@ class MeterSessionManager(
             val identification = runCatching { identify(meterId, config) { idFrames.add(it) } }
             idFrames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
             val identified = identification.getOrThrow()
+            val detectedBrand = identified.brandClassification.brand
             emit(ReadSessionEvent.Identified(identified))
+
+            if (detectedBrand == BrandClassifier.Brand.UNKNOWN) {
+                throw IllegalStateException("No se pudo identificar la marca del medidor. Se detuvo la lectura para evitar usar un protocolo incorrecto. Revisa la antena y exporta el PCAP.")
+            }
+            if (expectedBrand != null && expectedBrand != detectedBrand) {
+                throw IllegalStateException("Marca del Excel: ${expectedBrand.label}; marca detectada: ${detectedBrand.label}. Lectura detenida por discrepancia.")
+            }
+            if (BrandProfiles.of(detectedBrand) == null) {
+                throw IllegalStateException("Marca ${detectedBrand.label} detectada, pero su protocolo de lectura todavía no está validado en esta APK. No se enviaron consultas OBIS.")
+            }
 
             // Trama ACK de modo C tras identificar (traza Multimarcas: XLE y NINGBO).
             val profile = BrandProfiles.of(identified.brandClassification.brand)
