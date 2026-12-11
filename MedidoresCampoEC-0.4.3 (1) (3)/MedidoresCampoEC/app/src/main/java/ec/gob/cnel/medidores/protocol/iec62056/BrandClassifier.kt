@@ -18,6 +18,7 @@ object BrandClassifier {
         SANXING("SANXING", 7, VerificationStatus.PENDING_HARDWARE),
         JIANAN("JIANAN", 1, VerificationStatus.PENDING_HARDWARE),
         STAR("STAR", null, VerificationStatus.REVERSE_ENGINEERED),
+        STAR34("STAR34", null, VerificationStatus.REVERSE_ENGINEERED),
         HEXING("HEXING", null, VerificationStatus.PENDING_HARDWARE),
         CONTELECA("CONTELECA", null, VerificationStatus.PENDING_HARDWARE),
         SONGHE("SONGHE", null, VerificationStatus.PENDING_HARDWARE),
@@ -57,7 +58,8 @@ object BrandClassifier {
             "WASION", "WSE" -> Brand.WASION
             "SANXING", "AUX" -> Brand.SANXING
             "JIANAN", "JN" -> Brand.JIANAN
-            "STAR", "STAR34" -> Brand.STAR
+            "STAR" -> Brand.STAR,
+            "STAR34" -> Brand.STAR34
             "HEXING" -> Brand.HEXING
             "CONTELECA" -> Brand.CONTELECA
             "SONGHE" -> Brand.SONGHE
