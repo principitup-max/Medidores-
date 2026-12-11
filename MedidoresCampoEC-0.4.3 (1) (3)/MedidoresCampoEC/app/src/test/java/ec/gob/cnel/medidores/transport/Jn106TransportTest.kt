@@ -1,7 +1,7 @@
 package ec.gob.cnel.medidores.transport
 
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
 import java.nio.charset.StandardCharsets
 
 class Jn106TransportTest {
