@@ -58,7 +58,7 @@ object BrandClassifier {
             "WASION", "WSE" -> Brand.WASION
             "SANXING", "AUX" -> Brand.SANXING
             "JIANAN", "JN" -> Brand.JIANAN
-            "STAR" -> Brand.STAR,
+            "STAR" -> Brand.STAR
             "STAR34" -> Brand.STAR34
             "HEXING" -> Brand.HEXING
             "CONTELECA" -> Brand.CONTELECA
