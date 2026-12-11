@@ -76,6 +76,7 @@ import ec.gob.cnel.medidores.transport.TcpSimulatorTransport
 import ec.gob.cnel.medidores.transport.Transport
 import ec.gob.cnel.medidores.transport.UsbChipsetRegistry
 import ec.gob.cnel.medidores.transport.UsbSerialTransport
+import ec.gob.cnel.medidores.transport.Jn106Transport
 import ec.gob.cnel.medidores.ui.screens.AntenasScreen
 import ec.gob.cnel.medidores.ui.screens.BuscarMedidorScreen
 import ec.gob.cnel.medidores.ui.screens.DiagnosticoScreen
@@ -219,7 +220,7 @@ fun MedidoresApp() {
     }
 
     fun createTransport(): Transport = when (selectedSource) {
-        "USB" -> selectedUsb?.driver?.let { UsbSerialTransport(context, it) } ?: TcpSimulatorTransport()
+        "USB" -> selectedUsb?.driver?.let { Jn106Transport(UsbSerialTransport(context, it)) } ?: TcpSimulatorTransport()
         "BLE" -> selectedBle?.device?.let { BleGattTransport(context, it) } ?: TcpSimulatorTransport()
         "BT_SPP" -> selectedBtSpp?.device?.let { RfcommTransport(it) } ?: TcpSimulatorTransport()
         else -> TcpSimulatorTransport()
@@ -248,6 +249,7 @@ fun MedidoresApp() {
                 serialConfig,
                 expectedBrand = routeMeters.firstOrNull { it.numeroSerie == targetMeterId }
                     ?.marcaReferencia?.let { BrandClassifier.fromReference(it) },
+                expectedBrandReference = routeMeters.firstOrNull { it.numeroSerie == targetMeterId }?.marcaReferencia,
             ).collect { event ->
                 when (event) {
                     is ReadSessionEvent.Identified -> identification = event.info
@@ -304,6 +306,7 @@ fun MedidoresApp() {
                         chosenEntries,
                         serialConfig,
                         expectedBrand = BrandClassifier.fromReference(meter.marcaReferencia),
+                        expectedBrandReference = meter.marcaReferencia,
                     ).collect { event ->
                         when (event) {
                             is ReadSessionEvent.Identified -> {
