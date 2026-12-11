@@ -90,8 +90,12 @@ class MeterSessionManager(
                 ackFrames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
             }
 
-            val total = obisList.size
-            for ((idx, entry) in obisList.withIndex()) {
+            val selectedEntries = BrandProfiles.entriesFor(detectedBrand, obisList)
+            if (selectedEntries.isEmpty()) {
+                throw IllegalStateException("El catálogo de \${detectedBrand.label} no contiene equivalencias para los registros seleccionados. No se enviaron consultas.")
+            }
+            val total = selectedEntries.size
+            for ((idx, entry) in selectedEntries.withIndex()) {
                 val frames = mutableListOf<HexLogFrame>()
                 val result = runCatching { readObis(entry.obis, config) { frames.add(it) } }
                 frames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
