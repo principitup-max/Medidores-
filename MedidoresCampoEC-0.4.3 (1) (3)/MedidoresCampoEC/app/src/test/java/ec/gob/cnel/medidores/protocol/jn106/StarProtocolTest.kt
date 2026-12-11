@@ -7,14 +7,14 @@ import org.junit.jupiter.api.Test
 class StarProtocolTest {
     @Test
     fun buildsReverseEngineeredStarFrameLayoutAndChecksums() {
-        val frame = StarProtocol.buildReadFrame("123456789012", byteArrayOf(0x00, 0x01, 0x00, 0x00))
+        val frame = StarProtocol.buildReadFrame("123456789012", "99.3.0")
 
         assertEquals(0x68, frame[0].toInt() and 0xFF)
         assertEquals(listOf(0x12, 0x90, 0x78, 0x56, 0x34, 0x12), frame.slice(1..6).map { it.toInt() and 0xFF })
         assertEquals(0x68, frame[7].toInt() and 0xFF)
         assertEquals(0x1F, frame[8].toInt() and 0xFF)
-        assertEquals(0x0F, frame[9].toInt() and 0xFF)
-        assertEquals(listOf(0x33, 0x34, 0x33, 0x33), frame.slice(17..20).map { it.toInt() and 0xFF })
+        assertEquals(0x11, frame[9].toInt() and 0xFF)
+        assertEquals("99.3.0".map { (it.code + 0x33) and 0xFF }, frame.slice(17..22).map { it.toInt() and 0xFF })
         assertEquals(0x16, frame.last().toInt() and 0xFF)
 
         var xor = 0
