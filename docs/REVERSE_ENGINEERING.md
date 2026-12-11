@@ -24,11 +24,11 @@ at+manufacturer=<FABRICANTE>\r\n
 
 y lo transforma en pares hexadecimales ASCII antes de transmitirlo.
 
-En `STARRead`, el programa construye una trama binaria y luego la convierte a hexadecimal ASCII continuo (minúsculas, sin espacios) para transmitirla por el puerto serial. El receptor STAR procesa la respuesta como datos binarios. Por eso la capa USB de la APK ahora convierte TX a hexadecimal ASCII y deja RX binario.
+En `STARRead`, el programa construye una trama binaria y luego la convierte a hexadecimal ASCII continuo (minúsculas, sin espacios) para transmitirla por el puerto serial. El receptor STAR procesa la respuesta como datos binarios. Por eso la capa USB de la APK ahora convierte TX a hexadecimal ASCII y deja RX binario. La APK ya envía consultas STAR/STAR34 directas, captura RX, extrae tramas completas y prueba el formato de respuesta reconstruido.
 
 ## Estructura reconstruida de STARRead
 
-La rutina inicializa estos campos:
+La tabla `STAR` contiene 148 registros y `STAR34` contiene 154. Para la lectura básica se extrajeron los registros de energía activa (`99.3.0`), reactiva (`3.8.0`), demanda (`1.6.0`) y variables por fase. STAR dispone de fases A/B; STAR34 añade fase C (`72.7.0` y `71.7.0`).\n\nLa rutina inicializa estos campos:
 
 - Inicio: `68`.
 - Dirección del medidor: 12 dígitos, convertidos en pares hexadecimales en orden inverso.
@@ -48,9 +48,9 @@ La implementación Android de este constructor está aislada en `protocol/jn106/
 1. Extraer los identificadores binarios exactos de los registros STAR/STAR34 de `database.mdb`.
 2. Portar la selección de registros y la interpretación de respuestas de `STAR_list_Rcv`.
 3. Comparar una captura TX/RX de la APK con una lectura equivalente de la aplicación de PC.
-4. Validar con el JN106 físico antes de declarar STAR compatible.
+4. Comparar los valores extraídos por el parser con la pantalla del programa de PC y validar checksum/formatos con el JN106 físico antes de declarar STAR compatible.
 
-Por seguridad, STAR todavía no se habilita como perfil de lectura normal mientras falten el catálogo binario y el parser de respuesta.
+La APK tiene ahora un modo de diagnóstico STAR/STAR34 que envía las consultas primarias y puede mostrar valores si la respuesta coincide con el formato reconstruido. La lectura todavía requiere validación física y comparación con el programa de PC; no se declara certificada.
 
 ## Detección automática
 
