@@ -24,4 +24,10 @@ class BrandClassifierTest {
         assertEquals(BrandClassifier.Brand.JIANAN, BrandClassifier.classifyBytes(byteArrayOf(0x15)).brand)
         assertEquals(BrandClassifier.Brand.UNKNOWN, BrandClassifier.classifyLine("/ZZZ123").brand)
     }
+
+    @Test
+    fun `reconoce STAR y STAR34 declarados en Excel`() {
+        assertEquals(BrandClassifier.Brand.STAR, BrandClassifier.fromReference("STAR"))
+        assertEquals(BrandClassifier.Brand.STAR34, BrandClassifier.fromReference("STAR34"))
+    }
 }
