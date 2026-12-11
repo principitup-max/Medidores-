@@ -16,14 +16,14 @@ data class StarRegister(
 
 object StarCatalog {
     val STAR: List<StarRegister> = listOf(
-        StarRegister("0.2.0", "Billing12", "TIME", "TIME"),
-        StarRegister("99.3.0", "Billing", "Accumulated active energy of the block", "Accumulated active energy of the block"),
-        StarRegister("3.8.0", "Billing", "Total reactive energy of the block", "Total reactive energy of the block"),
-        StarRegister("1.6.0", "Billing", "maximum active demand delivered", "maximum active demand delivered"),
-        StarRegister("32.7.0", "Variable", "CurrentAVoltage", "CurrentAVoltage"),
-        StarRegister("52.7.0", "Variable", "CurrentBVoltage", "CurrentBVoltage"),
-        StarRegister("31.7.0", "Variable", "CurrentACurrent", "CurrentACurrent"),
-        StarRegister("51.7.0", "Variable", "CurrentBCurrent", "CurrentBCurrent"),
+        StarRegister("0.2.0", "Billing12", "TIME", "Hora del medidor"),
+        StarRegister("99.3.0", "Billing", "Accumulated active energy of the block", "Energía activa acumulada"),
+        StarRegister("3.8.0", "Billing", "Total reactive energy of the block", "Energía reactiva total"),
+        StarRegister("1.6.0", "Billing", "maximum active demand delivered", "Demanda máxima activa"),
+        StarRegister("32.7.0", "Variable", "CurrentAVoltage", "Voltaje fase A"),
+        StarRegister("52.7.0", "Variable", "CurrentBVoltage", "Voltaje fase B"),
+        StarRegister("31.7.0", "Variable", "CurrentACurrent", "Corriente fase A"),
+        StarRegister("51.7.0", "Variable", "CurrentBCurrent", "Corriente fase B"),
     )
 
     val STAR34: List<StarRegister> = listOf(
@@ -33,9 +33,9 @@ object StarCatalog {
         StarRegister("1.6.0", "Billing", "maximum active demand delivered", "maximum active demand delivered"),
         StarRegister("32.7.0", "Variable", "CurrentAVoltage", "CurrentAVoltage"),
         StarRegister("52.7.0", "Variable", "CurrentBVoltage", "CurrentBVoltage"),
-        StarRegister("72.7.0", "Variable", "CurrentCVoltage", "CurrentCVoltage"),
+        StarRegister("72.7.0", "Variable", "CurrentCVoltage", "Voltaje fase C"),
         StarRegister("31.7.0", "Variable", "CurrentACurrent", "CurrentACurrent"),
         StarRegister("51.7.0", "Variable", "CurrentBCurrent", "CurrentBCurrent"),
-        StarRegister("71.7.0", "Variable", "CurrentCCurrent", "CurrentCCurrent"),
+        StarRegister("71.7.0", "Variable", "CurrentCCurrent", "Corriente fase C"),
     )
 }
