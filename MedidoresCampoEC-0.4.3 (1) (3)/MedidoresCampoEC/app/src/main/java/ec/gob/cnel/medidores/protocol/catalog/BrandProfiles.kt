@@ -6,7 +6,8 @@ import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand
  * Perfil por marca según el Multimarcas NBJN AMR.
  * - totalKwhObis: registro de kWh total. En IEC 62056-21 Modo C es 1.8.0 en XLE, NINGBO, SUNRISE y WASION.
  * - needsModeAck: se envía ACK "0 6 1" tras la identificación. Confirmado en la traza Log de XLE y NINGBO.
- * Marcas sin traza (STAR, SANXING, TRJ, JH) no tienen perfil: requieren su traza para implementarse.
+ * STAR ya tiene rutina de trama reconstruida del ejecutable (STARRead), pero su catálogo binario
+ * y parser de respuesta aún no están portados/validados. No habilitar lecturas hasta completar ambos.
  */
 data class BrandProfile(
     val brand: Brand,
