@@ -4,6 +4,7 @@ import ec.gob.cnel.medidores.protocol.catalog.BrandProfiles
 import ec.gob.cnel.medidores.protocol.catalog.ObisEntry
 import ec.gob.cnel.medidores.protocol.iec62056.Iec21
 import ec.gob.cnel.medidores.protocol.jn106.ManufacturerCommand
+import ec.gob.cnel.medidores.protocol.jn106.StarProtocol
 import ec.gob.cnel.medidores.transport.Jn106Transport
 import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier
 import ec.gob.cnel.medidores.transport.SerialConfig
@@ -76,6 +77,38 @@ class MeterSessionManager(
                     val manufacturerRx = transport.read(minOf(config.timeoutMs, 2000L), 256)
                     emit(ReadSessionEvent.FrameLogged(HexLogFrame(if (manufacturerRx.isEmpty()) "INFO" else "RX", Iec21.toHex(manufacturerRx), printable(manufacturerRx), if (manufacturerRx.isEmpty()) "Sin respuesta de confirmación a AT+manufacturer; se continúa con identificación" else "Respuesta a configuración de fabricante JN106")))
                 }
+            }
+
+            // STAR/STAR34 use the dedicated frame from the desktop STARRead routine,
+            // not the IEC identification handshake. Capture raw replies for protocol validation.
+            if (expectedBrand == BrandClassifier.Brand.STAR || expectedBrand == BrandClassifier.Brand.STAR34) {
+                if (transport !is Jn106Transport) {
+                    throw IllegalStateException("STAR/STAR34 requiere la antena NBJN JN106 por USB.")
+                }
+                val starEntries = BrandProfiles.entriesFor(expectedBrand, obisList)
+                if (starEntries.isEmpty()) {
+                    throw IllegalStateException("El catálogo ${expectedBrand.label} no tiene registros seleccionados para probar.")
+                }
+                emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Protocolo ${expectedBrand.label} directo: sin handshake IEC. Se capturarán respuestas binarias sin convertirlas aún en lecturas.")))
+                var responseCount = 0
+                var receivedBytes = 0
+                for ((index, entry) in starEntries.withIndex()) {
+                    val request = StarProtocol.buildReadFrame(meterId, entry.obis)
+                    transport.write(request)
+                    val wireTx = transport.encodeForLog(request)
+                    emit(ReadSessionEvent.FrameLogged(HexLogFrame("TX", Iec21.toHex(wireTx), printable(wireTx), "STAR ${index + 1}/${starEntries.size} · OBIS ${entry.obis} · ${entry.nameEs}")))
+                    val response = transport.read(config.timeoutMs, 2048)
+                    if (response.isEmpty()) {
+                        emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "STAR ${entry.obis}: sin respuesta dentro de ${config.timeoutMs} ms")))
+                    } else {
+                        responseCount++
+                        receivedBytes += response.size
+                        emit(ReadSessionEvent.FrameLogged(HexLogFrame("RX", Iec21.toHex(response), printable(response), "Respuesta binaria STAR ${entry.obis} (${response.size} bytes; pendiente decodificador)")))
+                    }
+                }
+                emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Captura STAR terminada: ${starEntries.size} consultas, $responseCount respuestas, $receivedBytes bytes RX. No se inventaron valores; falta portar STAR_list_Rcv.")))
+                emit(ReadSessionEvent.Closed)
+                return@flow
             }
 
             val idFrames = mutableListOf<HexLogFrame>()
