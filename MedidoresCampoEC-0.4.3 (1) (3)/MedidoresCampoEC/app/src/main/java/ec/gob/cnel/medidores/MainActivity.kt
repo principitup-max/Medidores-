@@ -65,6 +65,7 @@ import ec.gob.cnel.medidores.domain.RouteFileParser
 import ec.gob.cnel.medidores.domain.SerialPcapExporter
 import ec.gob.cnel.medidores.protocol.catalog.ObisCatalog
 import ec.gob.cnel.medidores.protocol.iec62056.Iec21
+import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier
 import ec.gob.cnel.medidores.transport.BleGattTransport
 import ec.gob.cnel.medidores.transport.DetectedUsbAdapter
 import ec.gob.cnel.medidores.transport.DiscoveredBleDevice
@@ -241,7 +242,13 @@ fun MedidoresApp() {
 
         activeJob = scope.launch {
             val manager = MeterSessionManager(createTransport())
-            manager.runIdentificationAndRead(targetMeterId, chosenEntries, serialConfig).collect { event ->
+            manager.runIdentificationAndRead(
+                targetMeterId,
+                chosenEntries,
+                serialConfig,
+                expectedBrand = routeMeters.firstOrNull { it.numeroSerie == targetMeterId }
+                    ?.marcaReferencia?.let(BrandClassifier::fromReference),
+            ).collect { event ->
                 when (event) {
                     is ReadSessionEvent.Identified -> identification = event.info
                     is ReadSessionEvent.ObisProgress -> {
@@ -292,7 +299,12 @@ fun MedidoresApp() {
                     var hadError = false
 
                     val manager = MeterSessionManager(createTransport())
-                    manager.runIdentificationAndRead(meter.numeroSerie, chosenEntries, serialConfig).collect { event ->
+                    manager.runIdentificationAndRead(
+                        meter.numeroSerie,
+                        chosenEntries,
+                        serialConfig,
+                        expectedBrand = BrandClassifier.fromReference(meter.marcaReferencia),
+                    ).collect { event ->
                         when (event) {
                             is ReadSessionEvent.Identified -> {
                                 identification = event.info
