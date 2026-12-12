@@ -180,7 +180,7 @@ class MeterSessionManager(
                 readFrames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
                 emit(ReadSessionEvent.ObisProgress(1, 1, selected, reading.value, true))
                 emit(ReadSessionEvent.FrameLogged(HexLogFrame(
-                    "INFO", "", "", "SANXING 1.8.0: valor \${reading.value}; BCC válido.",
+                    "INFO", "", "", "SANXING 1.8.0: valor ${reading.value}; BCC válido.",
                 )))
                 emit(ReadSessionEvent.Closed)
                 return@flow
