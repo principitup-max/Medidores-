@@ -135,7 +135,6 @@ class MeterSessionManagerTest {
         val pendingBrands = listOf(
             ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.WASION34,
             ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.SANXING,
-            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.JIANAN,
             ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.HEXING,
             ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.CONTELECA,
             ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.SONGHE,
