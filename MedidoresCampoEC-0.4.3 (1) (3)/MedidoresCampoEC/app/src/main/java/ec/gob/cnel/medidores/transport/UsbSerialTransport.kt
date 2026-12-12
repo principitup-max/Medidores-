@@ -24,6 +24,13 @@ data class DetectedUsbAdapter(
     val vendorIdHex: String,
     val productIdHex: String,
     val chipsetLabel: String,
+    val manufacturerName: String,
+    val productName: String,
+    val serialNumber: String?,
+    val deviceClassLabel: String,
+    val interfacesSummary: String,
+    val driverName: String,
+    val portCount: Int,
     val hasPermission: Boolean,
     val driver: UsbSerialDriver?,
 )
@@ -71,13 +78,25 @@ object UsbChipsetRegistry {
             val pidHex = "%04x".format(device.productId)
             val chipset = knownVendors[device.vendorId]
                 ?: (driver?.javaClass?.simpleName ?: "Dispositivo USB")
+            val permitted = usbManager.hasPermission(device)
+            val interfaceSummary = (0 until device.interfaceCount).map { index ->
+                val usbInterface = device.getInterface(index)
+                "Interfaz ${usbInterface.id}: clase ${usbInterface.interfaceClass}, subclase ${usbInterface.interfaceSubclass}, protocolo ${usbInterface.interfaceProtocol}"
+            }.joinToString(" · ").ifBlank { "Sin interfaces USB declaradas" }
             DetectedUsbAdapter(
                 device = device,
                 deviceName = device.productName ?: device.deviceName,
                 vendorIdHex = vidHex,
                 productIdHex = pidHex,
                 chipsetLabel = chipset,
-                hasPermission = usbManager.hasPermission(device),
+                manufacturerName = device.manufacturerName ?: "No informado por USB",
+                productName = device.productName ?: "No informado por USB",
+                serialNumber = if (permitted) runCatching { device.serialNumber }.getOrNull() else null,
+                deviceClassLabel = "Clase ${device.deviceClass} · subclase ${device.deviceSubclass} · protocolo ${device.deviceProtocol}",
+                interfacesSummary = interfaceSummary,
+                driverName = driver?.javaClass?.simpleName ?: "Sin controlador serial compatible",
+                portCount = driver?.ports?.size ?: 0,
+                hasPermission = permitted,
                 driver = driver,
             )
         }
