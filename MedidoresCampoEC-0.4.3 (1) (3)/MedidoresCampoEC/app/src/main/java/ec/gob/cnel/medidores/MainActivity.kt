@@ -237,7 +237,7 @@ fun MedidoresApp() {
     fun startSingleSession(targetMeterId: String = meterId) {
         activeJob?.cancel()
         results.clear()
-        val chosenEntries = ObisCatalog.defaultXileSelection.filter { selectedObis.contains(it.obis) }
+        val chosenEntries = ObisCatalog.quickReadSelection.filter { selectedObis.contains(it.obis) }
         progressCurrent = 0
         progressTotal = chosenEntries.size
         isReading = true
@@ -286,7 +286,7 @@ fun MedidoresApp() {
         activeJob?.cancel()
         isBatchRunning = true
         isReading = true
-        val chosenEntries = ObisCatalog.defaultXileSelection.filter { selectedObis.contains(it.obis) }
+        val chosenEntries = ObisCatalog.quickReadSelection.filter { selectedObis.contains(it.obis) }
 
         activeJob = scope.launch {
             ContextCompat.startForegroundService(
