@@ -20,6 +20,14 @@ class BrandProfilesTest {
     }
 
     @Test
+    fun `lectura rapida solo consulta energia activa total`() {
+        assertEquals(listOf("1.8.0"), ObisCatalog.quickReadSelection.map { it.obis })
+        val jianan = BrandProfiles.entriesFor(Brand.JIANAN, ObisCatalog.quickReadSelection)
+        assertEquals(listOf("1.8.0"), jianan.map { it.obis })
+        assertEquals("1.8.0", BrandProfiles.of(Brand.JIANAN)?.totalKwhObis)
+    }
+
+    @Test
     fun `catalogo XLE contiene 1_8_0 y el ACK es 06 30 36 31 0D 0A`() {
         assertTrue(BrandCatalog.XLE.any { it.obis == "1.8.0" })
         assertEquals("06 30 36 31 0D 0A", Iec21.toHex(Iec21.MODE_C_ACK))
