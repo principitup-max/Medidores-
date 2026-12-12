@@ -86,6 +86,13 @@ fun MedidoresApp() {
     val dao = remember { AppDatabase.getInstance(context).medidorDao() }
     var currentTab by remember { mutableIntStateOf(1) }
     val hexFrames = remember { mutableStateListOf<HexLogFrame>() }
+    var serialConfig by remember { mutableStateOf(SerialConfig()) }
+    var usbAdapters by remember { mutableStateOf(UsbChipsetRegistry.scanAdapters(context)) }
+    var selectedUsb by remember { mutableStateOf<DetectedUsbAdapter?>(null) }
+    var operatorGps by remember { mutableStateOf<GpsPoint?>(null) }
+    var radiusMeters by remember { mutableIntStateOf(100) }
+    var isBatchRunning by remember { mutableStateOf(false) }
+    var batchStatusText by remember { mutableStateOf("") }
     val pcapExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap"),
     ) { uri ->
@@ -94,13 +101,6 @@ fun MedidoresApp() {
                 ?: error("No se pudo abrir el archivo de destino")
         }.onFailure { batchStatusText = "Error exportando PCAP: ${it.message}" }
     }
-    var serialConfig by remember { mutableStateOf(SerialConfig()) }
-    var usbAdapters by remember { mutableStateOf(UsbChipsetRegistry.scanAdapters(context)) }
-    var selectedUsb by remember { mutableStateOf<DetectedUsbAdapter?>(null) }
-    var operatorGps by remember { mutableStateOf<GpsPoint?>(null) }
-    var radiusMeters by remember { mutableIntStateOf(100) }
-    var isBatchRunning by remember { mutableStateOf(false) }
-    var batchStatusText by remember { mutableStateOf("") }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     val routeMeters by dao.observeMedidores().collectAsState(initial = emptyList())
 
@@ -312,7 +312,7 @@ fun MedidoresApp() {
                     onRequestUsbPermission = { UsbChipsetRegistry.requestUsbPermission(context, it.device) },
                     onSelectUsb = { selectedUsb = it },
                 )
-                else -> RutaMedidoresScreen(
+                1 -> RutaMedidoresScreen(
                     meters = routeMeters,
                     operatorGps = operatorGps,
                     radiusMeters = radiusMeters,
