@@ -25,5 +25,6 @@ class ManufacturerCommandTest {
         assertEquals("at+manufacturer=SANXING\r\n", ManufacturerCommand.build("AUX").toString(StandardCharsets.US_ASCII))
         assertEquals("at+manufacturer=JNZN\r\n", ManufacturerCommand.build("JN").toString(StandardCharsets.US_ASCII))
         assertEquals("at+manufacturer=JNZN\r\n", ManufacturerCommand.build("JIANAN").toString(StandardCharsets.US_ASCII))
+        assertEquals("at+manufacturer=JNZN\r\n", ManufacturerCommand.build("NINGBO").toString(StandardCharsets.US_ASCII))
     }
 }
