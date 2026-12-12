@@ -26,8 +26,8 @@ object BrandProfiles {
         Brand.JIANAN to BrandProfile(Brand.JIANAN, "1.8.0", needsModeAck = true, registerCount = BrandCatalog.NINGBO.size),
         Brand.SUNRISE to BrandProfile(Brand.SUNRISE, "1.8.0", needsModeAck = false, registerCount = BrandCatalog.SUNRISE.size),
         Brand.WASION to BrandProfile(Brand.WASION, "1.8.0", needsModeAck = true, registerCount = BrandCatalog.WASION.size),
-        // SANXING/AUX usa identificación propia y OBIS codificado de energía activa.
-        Brand.SANXING to BrandProfile(Brand.SANXING, "00030100010800FF02", needsModeAck = true, registerCount = 1),
+        // SANXING usa autenticación P0/P2 y lectura R3 propietaria; no debe pasar por el lector IEC genérico.
+        // Se habilitará su perfil cuando esté implementada la secuencia completa observada en NBJN AMR.
         Brand.STAR to BrandProfile(Brand.STAR, "99.3.0", needsModeAck = false, registerCount = StarCatalog.STAR.size),
         Brand.STAR34 to BrandProfile(Brand.STAR34, "99.3.0", needsModeAck = false, registerCount = StarCatalog.STAR34.size),
     )
@@ -72,10 +72,6 @@ object BrandProfiles {
             Brand.NINGBO, Brand.JIANAN -> BrandCatalog.NINGBO
             Brand.SUNRISE -> BrandCatalog.SUNRISE
             Brand.WASION -> BrandCatalog.WASION
-            Brand.SANXING -> return requested.mapNotNull { selected ->
-                if (selected.obis != "1.8.0") return@mapNotNull null
-                ObisEntry("00030100010800FF02", "Energía activa total (+A)", selected.unit, brand.label, readOnly = true)
-            }
             Brand.STAR, Brand.STAR34 -> return entriesForStar(brand, requested)
             else -> return emptyList()
         }
