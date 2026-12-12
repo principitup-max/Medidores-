@@ -38,6 +38,7 @@ import ec.gob.cnel.medidores.domain.LocationHelper
 import ec.gob.cnel.medidores.domain.MeterReadForegroundService
 import ec.gob.cnel.medidores.domain.ReadSessionEvent
 import ec.gob.cnel.medidores.domain.RouteFileParser
+import ec.gob.cnel.medidores.protocol.catalog.BrandProfiles
 import ec.gob.cnel.medidores.protocol.catalog.ObisCatalog
 import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier
 import ec.gob.cnel.medidores.transport.DetectedUsbAdapter
@@ -176,9 +177,9 @@ fun MedidoresApp() {
             var ok = 0
             var errors = 0
             try {
-                val onlyActiveEnergy = ObisCatalog.quickReadSelection
-                    .filter { it.obis == "1.8.0" }
-                require(onlyActiveEnergy.size == 1) { "El catálogo rápido debe contener solo 1.8.0." }
+                val quickEnergy = ObisCatalog.quickReadSelection
+                    .singleOrNull { it.obis == "1.8.0" }
+                    ?: error("No existe el registro rápido 1.8.0 en el catálogo.")
                 for ((index, meter) in targets.withIndex()) {
                     batchStatusText = "Leyendo ${index + 1}/${targets.size} · ${meter.numeroSerie}"
                     dao.upsertMedidor(meter.copy(estadoLectura = "LEYENDO"))
@@ -186,12 +187,21 @@ fun MedidoresApp() {
                     var identificationPrefix = meter.prefijoIdentificacion
                     var kwhValue = ""
                     var failed = false
+                    val expectedBrand = BrandClassifier.fromReference(meter.marcaReferencia)
+                    // STAR entrega el registro equivalente de energía total como 99.3.0.
+                    // La lectura se guarda bajo el OBIS funcional 1.8.0 para conservar
+                    // compatibilidad con el listado y el exportador, sin perder decimales.
+                    val readEntries = if (expectedBrand == BrandClassifier.Brand.STAR ||
+                        expectedBrand == BrandClassifier.Brand.STAR34
+                    ) BrandProfiles.entriesFor(expectedBrand, listOf(quickEnergy)) else listOf(quickEnergy)
+                    val requestedObis = readEntries.singleOrNull()?.obis
+                        ?: error("No hay equivalencia de energía total para ${expectedBrand.label}.")
                     try {
                         MeterSessionManager(createTransport()).runIdentificationAndRead(
                             meter.numeroSerie,
-                            onlyActiveEnergy,
+                            readEntries,
                             serialConfig,
-                            expectedBrand = BrandClassifier.fromReference(meter.marcaReferencia),
+                            expectedBrand = expectedBrand,
                             expectedBrandReference = meter.marcaReferencia,
                         ).collect { event ->
                             when (event) {
@@ -200,25 +210,29 @@ fun MedidoresApp() {
                                     identificationPrefix = event.info.rawLine
                                 }
                                 is ReadSessionEvent.ObisProgress -> {
-                                    if (event.entry.obis == "1.8.0" && event.bccValid &&
+                                    if (event.entry.obis == requestedObis && event.bccValid &&
                                         !event.value.startsWith("ERROR", ignoreCase = true)
                                     ) {
-                                        kwhValue = event.value
+                                        kwhValue = event.value.trim()
                                         dao.insertLectura(
                                             LecturaEntity(
                                                 medidorSerie = meter.numeroSerie,
                                                 obis = "1.8.0",
-                                                descripcion = "Energía activa total (+A)",
-                                                valor = event.value,
+                                                descripcion = if (requestedObis == "1.8.0") {
+                                                    "Energía activa total (+A)"
+                                                } else {
+                                                    "Energía activa total (+A) · fuente STAR $requestedObis"
+                                                },
+                                                valor = kwhValue,
                                                 bccValido = true,
                                                 timestampMs = System.currentTimeMillis(),
                                             ),
                                         )
-                                    } else failed = true
+                                    } else if (event.entry.obis == requestedObis) failed = true
                                 }
                                 is ReadSessionEvent.Failed -> failed = true
                                 is ReadSessionEvent.FrameLogged -> hexFrames.add(0, event.frame)
-                                else -> Unit // No almacenar trazas de cada trama en la base de datos.
+                                else -> Unit
                             }
                         }
                         if (kwhValue.isBlank()) failed = true
