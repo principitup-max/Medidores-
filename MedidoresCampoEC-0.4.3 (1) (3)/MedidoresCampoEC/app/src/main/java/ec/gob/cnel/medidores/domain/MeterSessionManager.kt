@@ -78,8 +78,19 @@ class MeterSessionManager(
                         "TX/RX del programa NBJN original para portar esta familia."
                 )
             }
-            transport.open(config)
-            emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Transporte abierto (${config.baudRate} 8N1)")))
+            // STAR/STAR34 reproduce la configuración real del programa NBJN:
+            // 300 baudios, 7 bits, paridad par y 1 bit de parada (7E1).
+            // Las demás marcas conservan exactamente la configuración recibida.
+            val isStarProtocol = expectedBrand == BrandClassifier.Brand.STAR ||
+                expectedBrand == BrandClassifier.Brand.STAR34
+            val sessionConfig = if (isStarProtocol) {
+                config.copy(baudRate = 300, dataBits = 7, stopBits = 1, parity = 2)
+            } else {
+                config
+            }
+            transport.open(sessionConfig)
+            val serialDescription = if (isStarProtocol) "STAR 300 7E1" else "${config.baudRate} 8N1"
+            emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Transporte abierto ($serialDescription)")))
 
             // The desktop configures the JN106 manufacturer before the meter session.
             if (transport is Jn106Transport && expectedBrand != null && expectedBrand != BrandClassifier.Brand.UNKNOWN) {
@@ -111,7 +122,7 @@ class MeterSessionManager(
                     transport.write(request)
                     val wireTx = transport.encodeForLog(request)
                     emit(ReadSessionEvent.FrameLogged(HexLogFrame("TX", Iec21.toHex(wireTx), printable(wireTx), "STAR ${index + 1}/${starEntries.size} · OBIS ${entry.obis} · ${entry.nameEs}")))
-                    val response = transport.read(config.timeoutMs, 2048)
+                    val response = transport.read(sessionConfig.timeoutMs, 2048)
                     if (response.isEmpty()) {
                         emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "STAR ${entry.obis}: sin respuesta dentro de ${config.timeoutMs} ms")))
                     } else {
@@ -120,7 +131,7 @@ class MeterSessionManager(
                         val accumulator = StarResponseParser.Accumulator()
                         var completeFrames = accumulator.append(response)
                         var extraReads = 0
-                        while (completeFrames.isEmpty() && extraReads < 3) {
+                        while (completeFrames.isEmpty() && extraReads < 8) {
                             val more = transport.read(250L, 2048)
                             if (more.isEmpty()) break
                             receivedBytes += more.size
@@ -144,7 +155,7 @@ class MeterSessionManager(
                         }
                     }
                 }
-                emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Captura STAR terminada: ${starEntries.size} consultas, $responseCount respuestas, $receivedBytes bytes RX. No se inventaron valores; falta portar STAR_list_Rcv.")))
+                emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Lectura STAR terminada: ${starEntries.size} consultas, $responseCount respuestas, $receivedBytes bytes RX.")))
                 emit(ReadSessionEvent.Closed)
                 return@flow
             }
