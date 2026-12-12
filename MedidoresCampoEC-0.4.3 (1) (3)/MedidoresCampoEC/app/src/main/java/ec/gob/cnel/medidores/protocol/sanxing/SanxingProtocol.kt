@@ -42,11 +42,11 @@ object SanxingProtocol {
         val start = bytes.indexOfSequence(marker)
         if (start < 0) return null
         val digitsStart = start + marker.size
-        val close = bytes.indexOf(')'.code.toByte(), digitsStart)
+        val close = bytes.indexOfByte(')'.code.toByte(), digitsStart)
         if (close < 0) return null
         val digits = bytes.copyOfRange(digitsStart, close).toString(Charsets.US_ASCII)
         if (digits.length != 8 || digits.any { it !in '0'..'9' }) return null
-        val etx = bytes.indexOf(0x03.toByte(), close + 1)
+        val etx = bytes.indexOfByte(0x03.toByte(), close + 1)
         if (etx < 0 || etx + 1 >= bytes.size) return null
         val calculated = xor(bytes, start, etx)
         if (bytes[etx + 1] != calculated) return null
@@ -95,6 +95,11 @@ object SanxingProtocol {
         var result = 0
         for (i in start..endInclusive) result = result xor (bytes[i].toInt() and 0xFF)
         return result.toByte()
+    }
+
+    private fun ByteArray.indexOfByte(value: Byte, startIndex: Int): Int {
+        for (i in startIndex.coerceAtLeast(0) until size) if (this[i] == value) return i
+        return -1
     }
 
     private fun ByteArray.indexOfSequence(sequence: ByteArray): Int {
