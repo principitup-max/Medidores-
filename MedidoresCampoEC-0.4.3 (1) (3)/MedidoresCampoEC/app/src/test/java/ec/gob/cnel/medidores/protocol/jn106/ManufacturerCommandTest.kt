@@ -27,6 +27,7 @@ class ManufacturerCommandTest {
         assertEquals("at+manufacturer=WASION\r\n", ManufacturerCommand.build("WSE").toString(StandardCharsets.US_ASCII))
         assertEquals("at+manufacturer=SUNRISE\r\n", ManufacturerCommand.build("SUN").toString(StandardCharsets.US_ASCII))
         assertEquals("at+manufacturer=SANXING\r\n", ManufacturerCommand.build("AUX").toString(StandardCharsets.US_ASCII))
-        assertEquals("at+manufacturer=JIANAN\r\n", ManufacturerCommand.build("JN").toString(StandardCharsets.US_ASCII))
+        assertEquals("at+manufacturer=JNZN\r\n", ManufacturerCommand.build("JN").toString(StandardCharsets.US_ASCII))
+        assertEquals("at+manufacturer=JNZN\r\n", ManufacturerCommand.build("JIANAN").toString(StandardCharsets.US_ASCII))
     }
 }
