@@ -187,7 +187,7 @@ fun MedidoresApp() {
                     var identificationPrefix = meter.prefijoIdentificacion
                     var kwhValue = ""
                     var failed = false
-                    val expectedBrand = BrandClassifier.fromReference(meter.marcaReferencia)
+                    val expectedBrand = BrandClassifier.fromReference(meter.marcaReferencia) ?: BrandClassifier.Brand.UNKNOWN
                     // STAR entrega el registro equivalente de energía total como 99.3.0.
                     // La lectura se guarda bajo el OBIS funcional 1.8.0 para conservar
                     // compatibilidad con el listado y el exportador, sin perder decimales.
