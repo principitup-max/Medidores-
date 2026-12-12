@@ -130,7 +130,7 @@ fun MedidoresApp() {
     var meterId by remember { mutableStateOf("1002009425") }
     var identification by remember { mutableStateOf<Iec21.IdentificationResponse?>(null) }
     var selectedObis by remember {
-        mutableStateOf(ObisCatalog.defaultXileSelection.map { it.obis }.toSet())
+        mutableStateOf(ObisCatalog.quickReadSelection.map { it.obis }.toSet())
     }
     var progressCurrent by remember { mutableIntStateOf(0) }
     var progressTotal by remember { mutableIntStateOf(0) }
@@ -528,7 +528,7 @@ fun MedidoresApp() {
                     },
                 )
                 3 -> LecturaScreen(
-                    catalog = ObisCatalog.defaultXileSelection,
+                    catalog = ObisCatalog.quickReadSelection,
                     selectedObis = selectedObis,
                     onToggleObis = { obis ->
                         selectedObis = if (selectedObis.contains(obis)) {
