@@ -10,7 +10,7 @@ class BrandClassifierTest {
         val bytes = "  /JNM6 JN109F1V1.06\r\n".toByteArray(Charsets.US_ASCII)
         val result = BrandClassifier.classifyBytes(bytes)
 
-        assertEquals(BrandClassifier.Brand.NINGBO, result.brand)
+        assertEquals(BrandClassifier.Brand.JIANAN, result.brand)
         assertEquals(6, result.jnmSubtype?.code)
     }
 
