@@ -13,6 +13,11 @@ data class ObisEntry(
 )
 
 object ObisCatalog {
+    /** Lectura operativa rápida: únicamente energía activa total. */
+    val quickReadSelection: List<ObisEntry> = listOf(
+        ObisEntry("1.8.0", "Energía activa total (+A)", "kWh", "LECTURA_RAPIDA"),
+    )
+
     val defaultXileSelection: List<ObisEntry> = listOf(
         ObisEntry("1.8.0", "Energía activa total (+A)", "kWh", "XILE"),
         ObisEntry("00030000", "Energía reactiva total", "kvarh", "XILE"),
