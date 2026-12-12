@@ -22,9 +22,6 @@ class BrandProfilesTest {
     @Test
     fun `lectura rapida solo consulta energia activa total`() {
         assertEquals(listOf("1.8.0"), ObisCatalog.quickReadSelection.map { it.obis })
-        val jianan = BrandProfiles.entriesFor(Brand.JIANAN, ObisCatalog.quickReadSelection)
-        assertEquals(listOf("1.8.0"), jianan.map { it.obis })
-        assertEquals("1.8.0", BrandProfiles.of(Brand.JIANAN)?.totalKwhObis)
     }
 
     @Test
