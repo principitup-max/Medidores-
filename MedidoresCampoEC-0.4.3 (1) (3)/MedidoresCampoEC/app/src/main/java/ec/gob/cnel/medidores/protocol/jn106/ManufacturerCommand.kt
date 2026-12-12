@@ -25,6 +25,7 @@ object ManufacturerCommand {
         val wireName = when (normalized) {
             "STAR" -> "star"
             "STAR34" -> "star34"
+            "WASION" -> "weisheng___"
             else -> normalized
         }
         return "at+manufacturer=$wireName\r\n".toByteArray(StandardCharsets.US_ASCII)
