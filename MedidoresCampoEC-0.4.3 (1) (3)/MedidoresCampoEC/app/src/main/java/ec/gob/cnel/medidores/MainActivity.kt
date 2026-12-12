@@ -128,6 +128,7 @@ fun MedidoresApp() {
     var selectedBtSpp by remember { mutableStateOf<PairedBluetoothDevice?>(null) }
 
     var meterId by remember { mutableStateOf("1002009425") }
+    var manualBrandReference by remember { mutableStateOf("AUTO") }
     var identification by remember { mutableStateOf<Iec21.IdentificationResponse?>(null) }
     var selectedObis by remember {
         mutableStateOf(ObisCatalog.quickReadSelection.map { it.obis }.toSet())
@@ -248,8 +249,10 @@ fun MedidoresApp() {
                 chosenEntries,
                 serialConfig,
                 expectedBrand = routeMeters.firstOrNull { it.numeroSerie == targetMeterId }
-                    ?.marcaReferencia?.let { BrandClassifier.fromReference(it) },
-                expectedBrandReference = routeMeters.firstOrNull { it.numeroSerie == targetMeterId }?.marcaReferencia,
+                    ?.marcaReferencia?.let { BrandClassifier.fromReference(it) }
+                    ?: BrandClassifier.fromReference(manualBrandReference),
+                expectedBrandReference = routeMeters.firstOrNull { it.numeroSerie == targetMeterId }?.marcaReferencia
+                    ?: manualBrandReference.takeIf { it != "AUTO" },
             ).collect { event ->
                 when (event) {
                     is ReadSessionEvent.Identified -> identification = event.info
@@ -520,6 +523,8 @@ fun MedidoresApp() {
                 2 -> BuscarMedidorScreen(
                     meterId = meterId,
                     onMeterIdChange = { meterId = it },
+                    brandReference = manualBrandReference,
+                    onBrandReferenceChange = { manualBrandReference = it },
                     identification = identification,
                     isBusy = isReading,
                     onIdentifyAndRead = {
