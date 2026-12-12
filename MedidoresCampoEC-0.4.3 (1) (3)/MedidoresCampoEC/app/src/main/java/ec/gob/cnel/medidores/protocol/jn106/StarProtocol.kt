@@ -18,14 +18,18 @@ object StarProtocol {
         buildReadFrame(meterAddress, obisCode.toByteArray(Charsets.US_ASCII))
 
     fun buildReadFrame(meterAddress: String, dataIdentifier: ByteArray): ByteArray {
-        require(meterAddress.length == 12 && meterAddress.all { it in '0'..'9' }) {
-            "STAR requiere la dirección del medidor de 12 dígitos."
+        require(meterAddress.length in 10..12 && meterAddress.all { it in '0'..'9' }) {
+            "STAR requiere un número de medidor numérico de 10 a 12 dígitos."
         }
         require(dataIdentifier.isNotEmpty() && dataIdentifier.size <= 64) {
             "El identificador STAR debe contener entre 1 y 64 bytes."
         }
 
-        val addressBytes = meterAddress.chunked(2)
+        // La captura real STAR usa un número de 10 dígitos; el protocolo lleva
+        // seis bytes de dirección. Completar con ceros a la izquierda reproduce
+        // 57 15 70 01 24 00 para el medidor 2401701557.
+        val normalizedAddress = meterAddress.padStart(12, '0')
+        val addressBytes = normalizedAddress.chunked(2)
             .asReversed()
             .map { it.toInt(16).toByte() }
 
