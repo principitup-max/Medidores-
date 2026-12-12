@@ -59,7 +59,7 @@ object BrandClassifier {
             "WASION", "WSE" -> Brand.WASION
             "WASION34" -> Brand.WASION34
             "SANXING", "AUX" -> Brand.SANXING
-            "JIANAN", "JN" -> Brand.JIANAN
+            "JIANAN", "JN", "JNZN" -> Brand.JIANAN
             "STAR" -> Brand.STAR
             "STAR34" -> Brand.STAR34
             "HEXING" -> Brand.HEXING
@@ -96,11 +96,18 @@ object BrandClassifier {
     fun classifyLine(firstLine: String): BrandResult {
         val line = firstLine.trim()
         return when {
-            line.startsWith("/JNM") -> BrandResult(
-                brand = Brand.NINGBO,
-                jnmSubtype = parseJnmSubtype(line.removePrefix("/JNM")),
-                note = "Prefijo /JNM confirmado en código NBJN.",
-            )
+            line.startsWith("/JNM") -> {
+                val isJiananJnm109 = line.contains("JN109", ignoreCase = true)
+                BrandResult(
+                    brand = if (isJiananJnm109) Brand.JIANAN else Brand.NINGBO,
+                    jnmSubtype = parseJnmSubtype(line.removePrefix("/JNM")),
+                    note = if (isJiananJnm109) {
+                        "Familia JN109/JNZN observada en captura real; usa perfil JIANAN."
+                    } else {
+                        "Prefijo /JNM genérico; se conserva clasificación NINGBO."
+                    },
+                )
+            }
             line.startsWith("/XLE") -> BrandResult(
                 brand = Brand.XLE,
                 note = "Prefijo /XLE confirmado en código y traza real (/XLE5DDS311-7V4.1).",
