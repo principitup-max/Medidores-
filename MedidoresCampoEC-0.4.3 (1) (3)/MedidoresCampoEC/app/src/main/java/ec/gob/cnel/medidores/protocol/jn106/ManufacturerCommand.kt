@@ -20,7 +20,7 @@ object ManufacturerCommand {
         require(normalized in supported) {
             "La marca '$normalized' no figura en la selección de fabricantes del programa NBJN."
         }
-        return "at+manufacturer=$normalized\r\n".toByteArray(StandardCharsets.US_ASCII)
+        // El monitor NBJN confirma que STAR responde al nombre en minúsculas.\n        // Mantener intactos los nombres/casos de las demás familias.\n        val wireName = when (normalized) {\n            "STAR" -> "star"\n            "STAR34" -> "star34"\n            else -> normalized\n        }\n        return "at+manufacturer=$wireName\\r\\n".toByteArray(StandardCharsets.US_ASCII)
     }
 
     fun forBrand(
