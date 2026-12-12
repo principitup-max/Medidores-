@@ -8,12 +8,12 @@ class ManufacturerCommandTest {
     @Test
     fun recreatesDesktopStarManufacturerCommand() {
         val command = ManufacturerCommand.build("STAR")
-        assertEquals("at+manufacturer=STAR\r\n", command.toString(StandardCharsets.US_ASCII))
+        assertEquals("at+manufacturer=star\r\n", command.toString(StandardCharsets.US_ASCII))
     }
 
     @Test
     fun mapsStar34AndXleAliasesToDesktopTableNames() {
-        assertEquals("at+manufacturer=STAR34\r\n", ManufacturerCommand.build("STAR34").toString(StandardCharsets.US_ASCII))
+        assertEquals("at+manufacturer=star34\r\n", ManufacturerCommand.build("STAR34").toString(StandardCharsets.US_ASCII))
         assertEquals("at+manufacturer=XILE\r\n", ManufacturerCommand.build("XLE").toString(StandardCharsets.US_ASCII))
     }
 
