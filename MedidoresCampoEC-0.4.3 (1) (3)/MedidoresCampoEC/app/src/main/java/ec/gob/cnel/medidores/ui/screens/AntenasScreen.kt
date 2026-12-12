@@ -86,6 +86,14 @@ fun AntenasScreen(
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(adapter.chipsetLabel, style = MaterialTheme.typography.titleMedium)
                         Text("${adapter.deviceName} · VID ${adapter.vendorIdHex} / PID ${adapter.productIdHex}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        HorizontalDivider()
+                        Text("Identificación del dispositivo", style = MaterialTheme.typography.labelLarge)
+                        Text("Fabricante USB: ${adapter.manufacturerName}", style = MaterialTheme.typography.bodySmall)
+                        Text("Producto USB: ${adapter.productName}", style = MaterialTheme.typography.bodySmall)
+                        Text("Número de serie USB: ${adapter.serialNumber ?: if (adapter.hasPermission) "No informado" else "Autoriza el USB para consultarlo"}", style = MaterialTheme.typography.bodySmall)
+                        Text("Clase: ${adapter.deviceClassLabel}", style = MaterialTheme.typography.bodySmall)
+                        Text("Controlador detectado: ${adapter.driverName} · Puertos: ${adapter.portCount}", style = MaterialTheme.typography.bodySmall)
+                        Text(adapter.interfacesSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
                             when {
                                 adapter.device.deviceId == selectedDeviceId && adapter.hasPermission -> "Seleccionada y autorizada"
