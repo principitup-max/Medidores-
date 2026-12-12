@@ -419,14 +419,14 @@ class MeterSessionManager(
 
         var challengeBytes = ByteArray(0)
         var challenge: String? = null
-        repeat(10) { attempt ->
+        for (attempt in 0 until 10) {
             val chunk = transport.read(if (attempt == 0) config.timeoutMs else 350L, 512)
             if (chunk.isNotEmpty()) {
                 challengeBytes += chunk
                 log(HexLogFrame("RX", Iec21.toHex(chunk), printable(chunk), "SANXING: reto P0"))
                 challenge = SanxingProtocol.parseChallenge(challengeBytes)
             }
-            if (challenge != null) return@repeat
+            if (challenge != null) break
         }
         val p0 = challenge ?: throw IllegalStateException("SANXING no entregó un reto P0 válido.")
         val p2 = SanxingProtocol.buildP2Frame(p0)
@@ -434,13 +434,13 @@ class MeterSessionManager(
         log(HexLogFrame("TX", Iec21.toHex(p2), printable(p2), "SANXING: respuesta P2 calculada"))
 
         var authenticated = false
-        repeat(8) { attempt ->
+        for (attempt in 0 until 8) {
             val chunk = transport.read(if (attempt == 0) config.timeoutMs else 300L, 256)
             if (chunk.isNotEmpty()) {
                 log(HexLogFrame("RX", Iec21.toHex(chunk), printable(chunk), "SANXING: confirmación P2"))
                 if (chunk.any { it == Iec21.ACK }) authenticated = true
             }
-            if (authenticated) return@repeat
+            if (authenticated) break
         }
         if (!authenticated) throw IllegalStateException("SANXING no confirmó la autenticación P2.")
 
