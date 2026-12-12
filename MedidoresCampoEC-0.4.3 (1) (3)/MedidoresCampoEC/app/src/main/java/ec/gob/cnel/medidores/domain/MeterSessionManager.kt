@@ -78,8 +78,11 @@ class MeterSessionManager(
                         "TX/RX del programa NBJN original para portar esta familia."
                 )
             }
+            // Mantener la configuración serial validada en el monitor NBJN.
+            // STAR también respondió a 19200 8N1; no forzar 300/7E1.
             transport.open(config)
-            emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Transporte abierto (${config.baudRate} 8N1)")))
+            val serialDescription = "${config.baudRate} 8N1"
+            emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Transporte abierto ($serialDescription)")))
 
             // The desktop configures the JN106 manufacturer before the meter session.
             if (transport is Jn106Transport && expectedBrand != null && expectedBrand != BrandClassifier.Brand.UNKNOWN) {
@@ -120,7 +123,7 @@ class MeterSessionManager(
                         val accumulator = StarResponseParser.Accumulator()
                         var completeFrames = accumulator.append(response)
                         var extraReads = 0
-                        while (completeFrames.isEmpty() && extraReads < 3) {
+                        while (completeFrames.isEmpty() && extraReads < 8) {
                             val more = transport.read(250L, 2048)
                             if (more.isEmpty()) break
                             receivedBytes += more.size
@@ -144,19 +147,25 @@ class MeterSessionManager(
                         }
                     }
                 }
-                emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Captura STAR terminada: ${starEntries.size} consultas, $responseCount respuestas, $receivedBytes bytes RX. No se inventaron valores; falta portar STAR_list_Rcv.")))
+                emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Lectura STAR terminada: ${starEntries.size} consultas, $responseCount respuestas, $receivedBytes bytes RX.")))
                 emit(ReadSessionEvent.Closed)
                 return@flow
             }
 
             val idFrames = mutableListOf<HexLogFrame>()
-            val identification = runCatching { identify(meterId, config) { idFrames.add(it) } }
+            val identification = runCatching { identify(meterId, config, expectedBrand) { idFrames.add(it) } }
             idFrames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
             val identified = identification.getOrThrow()
             val detectedBrand = identified.brandClassification.brand
             emit(ReadSessionEvent.Identified(identified))
 
-            if (expectedBrand != null && expectedBrand != detectedBrand) {
+            // NINGBO y JIANAN son alias de la misma familia JNM/JNZN en este proyecto.
+            // La respuesta /JNM puede identificar el mismo equipo con cualquiera de los dos nombres;
+            // no debe bloquearse una lectura válida por esa diferencia de etiqueta.
+            val sameJnmFamily = setOf(expectedBrand, detectedBrand).containsAll(
+                setOf(BrandClassifier.Brand.NINGBO, BrandClassifier.Brand.JIANAN),
+            )
+            if (expectedBrand != null && expectedBrand != detectedBrand && !sameJnmFamily) {
                 val detail = if (detectedBrand == BrandClassifier.Brand.UNKNOWN) {
                     "La marca declarada es ${expectedBrand.label}, pero el medidor no devolvió una identificación reconocida."
                 } else {
@@ -269,7 +278,7 @@ class MeterSessionManager(
 
         transport.open(config)
         try {
-            val identified = identify(meterId, config, log)
+            val identified = identify(meterId, config, log = log)
 
             // Trama ACK de modo C tras identificar (XLE y NINGBO), igual que en lectura.
             if (BrandProfiles.of(identified.brandClassification.brand)?.needsModeAck == true) {
@@ -343,10 +352,14 @@ class MeterSessionManager(
     private suspend fun identify(
         meterId: String,
         config: SerialConfig,
+        expectedBrand: BrandClassifier.Brand? = null,
         log: (HexLogFrame) -> Unit,
     ): Iec21.IdentificationResponse {
         val rx = sendAndRead(
-            tx = Iec21.buildIdentificationRequest(meterId),
+            tx = if (expectedBrand == BrandClassifier.Brand.SANXING) {
+                // La traza de escritorio AUX inicia con ?ID! (sin la barra IEC inicial).
+                "?${meterId.trim()}!\r\n".toByteArray(Charsets.US_ASCII)
+            } else Iec21.buildIdentificationRequest(meterId),
             label = "Identificación /?ID!",
             config = config,
             maxBytes = 256,

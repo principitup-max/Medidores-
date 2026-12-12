@@ -12,7 +12,7 @@ class BrandProfilesTest {
 
     @Test
     fun `XLE y NINGBO usan ACK de modo C y kWh total 1_8_0`() {
-        listOf(Brand.XLE, Brand.NINGBO).forEach { b ->
+        listOf(Brand.XLE, Brand.NINGBO, Brand.JIANAN).forEach { b ->
             val p = BrandProfiles.of(b)!!
             assertTrue(p.needsModeAck)
             assertEquals("1.8.0", p.totalKwhObis)
@@ -45,10 +45,12 @@ class BrandProfilesTest {
     fun `cada marca usa sus propios codigos para las fases disponibles`() {
         val requested = ObisCatalog.defaultXileSelection
         val ningbo = BrandProfiles.entriesFor(Brand.NINGBO, requested).map { it.obis }.toSet()
+        val jianan = BrandProfiles.entriesFor(Brand.JIANAN, requested).map { it.obis }.toSet()
         val sunrise = BrandProfiles.entriesFor(Brand.SUNRISE, requested).map { it.obis }.toSet()
         val wasion = BrandProfiles.entriesFor(Brand.WASION, requested).map { it.obis }.toSet()
 
         assertTrue(ningbo.containsAll(setOf("1.8.0", "3.8.0", "32.7", "31.7", "52.7", "51.7")))
+        assertTrue(jianan.containsAll(setOf("1.8.0", "3.8.0", "32.7", "31.7", "52.7", "51.7")))
         assertTrue(sunrise.containsAll(setOf("1.8.0", "3.8.0", "32.7", "31.7", "52.7", "51.7")))
         assertTrue(wasion.containsAll(setOf("1.8.0", "32.7.0", "31.7.0", "52.7.0", "51.7.0")))
         assertFalse(wasion.contains("00030000"))

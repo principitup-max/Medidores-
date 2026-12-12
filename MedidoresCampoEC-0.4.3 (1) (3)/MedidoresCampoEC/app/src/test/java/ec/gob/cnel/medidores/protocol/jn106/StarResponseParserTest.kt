@@ -39,7 +39,7 @@ class StarResponseParserTest {
     }
 
     private fun responseFrame(obis: String, value: String): ByteArray {
-        val payload = "${obis}Value(${value})".toByteArray(Charsets.US_ASCII)
+        val payload = "ST\u0000\u0002${obis}(${value};)".toByteArray(Charsets.US_ASCII)
         val frame = ArrayList<Byte>()
         frame += 0x68
         frame.addAll(listOf(0x12, 0x90, 0x78, 0x56, 0x34, 0x12).map { it.toByte() })

@@ -21,8 +21,13 @@ object BrandProfiles {
     private val profiles: Map<Brand, BrandProfile> = mapOf(
         Brand.XLE to BrandProfile(Brand.XLE, "1.8.0", needsModeAck = true, registerCount = BrandCatalog.XLE.size),
         Brand.NINGBO to BrandProfile(Brand.NINGBO, "1.8.0", needsModeAck = true, registerCount = BrandCatalog.NINGBO.size),
+        // JN109/JNZN recupera el perfil provisional que se usó antes del bloqueo.
+        // Comparte la secuencia IEC/JNM y el registro 1.8.0 con NINGBO; queda pendiente confirmar físicamente el OBIS en cada firmware.
+        Brand.JIANAN to BrandProfile(Brand.JIANAN, "1.8.0", needsModeAck = true, registerCount = BrandCatalog.NINGBO.size),
         Brand.SUNRISE to BrandProfile(Brand.SUNRISE, "1.8.0", needsModeAck = false, registerCount = BrandCatalog.SUNRISE.size),
-        Brand.WASION to BrandProfile(Brand.WASION, "1.8.0", needsModeAck = false, registerCount = BrandCatalog.WASION.size),
+        Brand.WASION to BrandProfile(Brand.WASION, "1.8.0", needsModeAck = true, registerCount = BrandCatalog.WASION.size),
+        // SANXING usa autenticación P0/P2 y lectura R3 propietaria; no debe pasar por el lector IEC genérico.
+        // Se habilitará su perfil cuando esté implementada la secuencia completa observada en NBJN AMR.
         Brand.STAR to BrandProfile(Brand.STAR, "99.3.0", needsModeAck = false, registerCount = StarCatalog.STAR.size),
         Brand.STAR34 to BrandProfile(Brand.STAR34, "99.3.0", needsModeAck = false, registerCount = StarCatalog.STAR34.size),
     )
@@ -64,7 +69,7 @@ object BrandProfiles {
     fun entriesFor(brand: Brand, requested: List<ObisEntry>): List<ObisEntry> {
         val source = when (brand) {
             Brand.XLE -> BrandCatalog.XLE
-            Brand.NINGBO -> BrandCatalog.NINGBO
+            Brand.NINGBO, Brand.JIANAN -> BrandCatalog.NINGBO
             Brand.SUNRISE -> BrandCatalog.SUNRISE
             Brand.WASION -> BrandCatalog.WASION
             Brand.STAR, Brand.STAR34 -> return entriesForStar(brand, requested)
@@ -81,7 +86,7 @@ object BrandProfiles {
                 "02020200" to "02020200",
                 "08900001" to "08900001",
             )
-            Brand.NINGBO -> mapOf(
+            Brand.NINGBO, Brand.JIANAN -> mapOf(
                 "1.8.0" to "1.8.0",
                 "00030000" to "3.8.0",
                 "1.6.0*0" to "1.6.0*0",

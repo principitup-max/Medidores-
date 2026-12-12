@@ -4,14 +4,6 @@ import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import ec.gob.cnel.medidores.domain.DownloadCsv
-import ec.gob.cnel.medidores.domain.DownloadRow
-import androidx.core.content.ContextCompat
-import ec.gob.cnel.medidores.domain.LabPolicy
-import ec.gob.cnel.medidores.domain.MeterReadForegroundService
-import ec.gob.cnel.medidores.data.LecturaEntity
-import ec.gob.cnel.medidores.data.BitacoraEntity
-import ec.gob.cnel.medidores.data.MedidorDao
 import android.content.IntentFilter
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -20,86 +12,69 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Usb
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import ec.gob.cnel.medidores.data.AppDatabase
-import ec.gob.cnel.medidores.data.EscrituraEntity
+import ec.gob.cnel.medidores.data.LecturaEntity
 import ec.gob.cnel.medidores.data.MedidorEntity
+import ec.gob.cnel.medidores.domain.DownloadCsv
+import ec.gob.cnel.medidores.domain.DownloadRow
 import ec.gob.cnel.medidores.domain.GpsPoint
 import ec.gob.cnel.medidores.domain.HexLogFrame
+import ec.gob.cnel.medidores.domain.SerialPcapExporter
 import ec.gob.cnel.medidores.domain.LocationHelper
-import ec.gob.cnel.medidores.domain.MeterSessionManager
+import ec.gob.cnel.medidores.domain.MeterReadForegroundService
 import ec.gob.cnel.medidores.domain.ReadSessionEvent
 import ec.gob.cnel.medidores.domain.RouteFileParser
-import ec.gob.cnel.medidores.domain.SerialPcapExporter
+import ec.gob.cnel.medidores.protocol.catalog.BrandProfiles
 import ec.gob.cnel.medidores.protocol.catalog.ObisCatalog
-import ec.gob.cnel.medidores.protocol.iec62056.Iec21
 import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier
-import ec.gob.cnel.medidores.transport.BleGattTransport
 import ec.gob.cnel.medidores.transport.DetectedUsbAdapter
-import ec.gob.cnel.medidores.transport.DiscoveredBleDevice
-import ec.gob.cnel.medidores.transport.PairedBluetoothDevice
-import ec.gob.cnel.medidores.transport.RfcommTransport
+import ec.gob.cnel.medidores.transport.Jn106Transport
 import ec.gob.cnel.medidores.transport.SerialConfig
-import ec.gob.cnel.medidores.transport.TcpSimulatorTransport
 import ec.gob.cnel.medidores.transport.Transport
 import ec.gob.cnel.medidores.transport.UsbChipsetRegistry
 import ec.gob.cnel.medidores.transport.UsbSerialTransport
-import ec.gob.cnel.medidores.transport.Jn106Transport
+import ec.gob.cnel.medidores.domain.MeterSessionManager
 import ec.gob.cnel.medidores.ui.screens.AntenasScreen
-import ec.gob.cnel.medidores.ui.screens.BuscarMedidorScreen
 import ec.gob.cnel.medidores.ui.screens.DiagnosticoScreen
-import ec.gob.cnel.medidores.ui.screens.EscrituraScreen
-import ec.gob.cnel.medidores.ui.screens.LecturaScreen
-import ec.gob.cnel.medidores.ui.screens.ObisReadResult
 import ec.gob.cnel.medidores.ui.screens.RutaMedidoresScreen
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val Navy = Color(0xFF071522)
+private val Panel = Color(0xFF102638)
+private val Cyan = Color(0xFF42E8D5)
+private val Muted = Color(0xFF9BB4C5)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.rgb(7, 21, 34)
+        window.navigationBarColor = android.graphics.Color.rgb(7, 21, 34)
         setContent {
             MaterialTheme(
-                colorScheme = lightColorScheme(
-                    primary = Color(0xFF123B5D), onPrimary = Color.White,
-                    secondary = Color(0xFF007F86), onSecondary = Color.White,
-                    tertiary = Color(0xFF3D86A8), background = Color(0xFFF3F6F9),
-                    surface = Color.White, surfaceVariant = Color(0xFFE7EEF4),
-                    onSurface = Color(0xFF172B3A), onSurfaceVariant = Color(0xFF526777),
-                )
+                colorScheme = darkColorScheme(
+                    primary = Cyan, onPrimary = Navy,
+                    secondary = Color(0xFF66A9FF), background = Navy,
+                    surface = Panel, surfaceVariant = Color(0xFF18364B),
+                    onSurface = Color(0xFFEAF5FA), onSurfaceVariant = Muted,
+                ),
             ) { MedidoresApp() }
         }
     }
@@ -107,101 +82,58 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MedidoresApp() {
-    // Modo laboratorio: solo en memoria, se apaga al cerrar la app.
-    var labMode by remember { mutableStateOf(false) }
-    LabPolicy.enabled = labMode
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = remember { AppDatabase.getInstance(context).medidorDao() }
-
-    var currentTab by remember { mutableIntStateOf(0) }
+    var currentTab by remember { mutableIntStateOf(1) }
+    val hexFrames = remember { mutableStateListOf<HexLogFrame>() }
     var serialConfig by remember { mutableStateOf(SerialConfig()) }
-
     var usbAdapters by remember { mutableStateOf(UsbChipsetRegistry.scanAdapters(context)) }
-    var bleDevices by remember { mutableStateOf<List<DiscoveredBleDevice>>(emptyList()) }
-    var pairedBtDevices by remember { mutableStateOf<List<PairedBluetoothDevice>>(emptyList()) }
-    var isScanningBle by remember { mutableStateOf(false) }
-
-    var selectedSource by remember { mutableStateOf("TCP_SIMULADOR") }
     var selectedUsb by remember { mutableStateOf<DetectedUsbAdapter?>(null) }
-    var selectedBle by remember { mutableStateOf<DiscoveredBleDevice?>(null) }
-    var selectedBtSpp by remember { mutableStateOf<PairedBluetoothDevice?>(null) }
-
-    var meterId by remember { mutableStateOf("1002009425") }
-    var manualBrandReference by remember { mutableStateOf("AUTO") }
-    var identification by remember { mutableStateOf<Iec21.IdentificationResponse?>(null) }
-    var selectedObis by remember {
-        mutableStateOf(ObisCatalog.quickReadSelection.map { it.obis }.toSet())
-    }
-    var progressCurrent by remember { mutableIntStateOf(0) }
-    var progressTotal by remember { mutableIntStateOf(0) }
-    var isReading by remember { mutableStateOf(false) }
-    var activeJob by remember { mutableStateOf<Job?>(null) }
-
-    // Ruta Excel/GPS state
-    val routeMeters by dao.observeMedidores().collectAsState(initial = emptyList())
-    val auditHistory by dao.observeEscrituras().collectAsState(initial = emptyList())
-    var clockBackupValue by remember { mutableStateOf("") }
-    var clockOutcomeText by remember { mutableStateOf("") }
     var operatorGps by remember { mutableStateOf<GpsPoint?>(null) }
     var radiusMeters by remember { mutableIntStateOf(100) }
     var isBatchRunning by remember { mutableStateOf(false) }
     var batchStatusText by remember { mutableStateOf("") }
-
-    val results = remember { mutableStateListOf<ObisReadResult>() }
-    val hexFrames = remember { mutableStateListOf<HexLogFrame>() }
+    val pcapExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap"),
+    ) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(SerialPcapExporter.encode(hexFrames.toList())) }
+                ?: error("No se pudo abrir el archivo de destino")
+        }.onFailure { batchStatusText = "Error exportando PCAP: ${it.message}" }
+    }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
+    val routeMeters by dao.observeMedidores().collectAsState(initial = emptyList())
 
     val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        pairedBtDevices = runCatching { RfcommTransport.getPairedDevices(context) }.getOrDefault(emptyList())
-        operatorGps = LocationHelper.getBestLastKnownLocation(context)
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) operatorGps = LocationHelper.getBestLastKnownLocation(context)
     }
-
-    val pcapExportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap")
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { output ->
-                    output.write(SerialPcapExporter.encode(hexFrames.toList()))
-                } ?: error("No se pudo abrir el archivo de destino")
-            }.onFailure { batchStatusText = "Error exportando PCAP: ${it.message}" }
-        }
-    }
-
     val routeFileLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
+        ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                runCatching {
-                    val imported = RouteFileParser.parseUri(context, uri, uri.lastPathSegment)
-                    dao.upsertMedidores(imported)
-                    batchStatusText = "Importados ${imported.size} medidores desde archivo."
-                }.onFailure { err ->
-                    batchStatusText = "Error importando archivo: ${err.message}"
+        if (uri != null) scope.launch {
+            runCatching {
+                val imported = withContext(Dispatchers.IO) {
+                    RouteFileParser.parseUri(context, uri, uri.lastPathSegment)
                 }
-            }
+                withContext(Dispatchers.IO) { dao.upsertMedidores(imported) }
+                batchStatusText = "Ruta cargada: ${imported.size} medidores."
+            }.onFailure { batchStatusText = "No se pudo importar: ${it.message}" }
         }
     }
 
     LaunchedEffect(Unit) {
-        val perms = buildList {
-            add(Manifest.permission.ACCESS_FINE_LOCATION)
-            add(Manifest.permission.ACCESS_COARSE_LOCATION)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(Manifest.permission.BLUETOOTH_SCAN)
-                add(Manifest.permission.BLUETOOTH_CONNECT)
-            }
-        }.toTypedArray()
-        permissionLauncher.launch(perms)
+        permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        operatorGps = LocationHelper.getBestLastKnownLocation(context)
     }
-
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
                 usbAdapters = UsbChipsetRegistry.scanAdapters(context)
+                val selectedId = selectedUsb?.device?.deviceId
+                selectedUsb = usbAdapters.firstOrNull { it.device.deviceId == selectedId }
             }
         }
         val filter = IntentFilter().apply {
@@ -215,244 +147,191 @@ fun MedidoresApp() {
             @Suppress("DEPRECATION")
             context.registerReceiver(receiver, filter)
         }
-        onDispose {
-            runCatching { context.unregisterReceiver(receiver) }
-        }
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
-    fun createTransport(): Transport = when (selectedSource) {
-        "USB" -> selectedUsb?.driver?.let { Jn106Transport(UsbSerialTransport(context, it)) } ?: TcpSimulatorTransport()
-        "BLE" -> selectedBle?.device?.let { BleGattTransport(context, it) } ?: TcpSimulatorTransport()
-        "BT_SPP" -> selectedBtSpp?.device?.let { RfcommTransport(it) } ?: TcpSimulatorTransport()
-        else -> TcpSimulatorTransport()
-    }
-
-    fun selectedSourceLabel(): String = when (selectedSource) {
-        "USB" -> "USB: ${selectedUsb?.chipsetLabel ?: "Sin seleccionar"}"
-        "BLE" -> "BLE: ${selectedBle?.name ?: "Sin seleccionar"}"
-        "BT_SPP" -> "SPP: ${selectedBtSpp?.name ?: "Sin seleccionar"}"
-        else -> "Simulador TCP (10.0.2.2:7001)"
-    }
-
-    fun startSingleSession(targetMeterId: String = meterId) {
-        activeJob?.cancel()
-        results.clear()
-        val chosenEntries = ObisCatalog.quickReadSelection.filter { selectedObis.contains(it.obis) }
-        progressCurrent = 0
-        progressTotal = chosenEntries.size
-        isReading = true
-
-        activeJob = scope.launch {
-            val manager = MeterSessionManager(createTransport())
-            manager.runIdentificationAndRead(
-                targetMeterId,
-                chosenEntries,
-                serialConfig,
-                expectedBrand = routeMeters.firstOrNull { it.numeroSerie == targetMeterId }
-                    ?.marcaReferencia?.let { BrandClassifier.fromReference(it) }
-                    ?: BrandClassifier.fromReference(manualBrandReference),
-                expectedBrandReference = routeMeters.firstOrNull { it.numeroSerie == targetMeterId }?.marcaReferencia
-                    ?: manualBrandReference.takeIf { it != "AUTO" },
-            ).collect { event ->
-                when (event) {
-                    is ReadSessionEvent.Identified -> identification = event.info
-                    is ReadSessionEvent.ObisProgress -> {
-                        progressCurrent = event.index
-                        progressTotal = event.total
-                        dao.guardarLectura(targetMeterId, event)
-                        results.add(
-                            ObisReadResult(
-                                obis = event.entry.obis,
-                                nameEs = event.entry.nameEs,
-                                value = event.value,
-                                bccValid = event.bccValid,
-                            ),
-                        )
-                    }
-                    is ReadSessionEvent.FrameLogged -> {
-                        hexFrames.add(0, event.frame)
-                        dao.guardarFrame(event.frame)
-                    }
-                    is ReadSessionEvent.Closed -> isReading = false
-                    is ReadSessionEvent.Failed -> isReading = false
-                }
-            }
-            isReading = false
-        }
+    fun createTransport(): Transport {
+        val adapter = selectedUsb ?: throw IllegalStateException(
+            "Conecta y selecciona la antena USB OTG antes de iniciar la lectura.",
+        )
+        val driver = adapter.driver ?: throw IllegalStateException(
+            "El adaptador USB fue detectado, pero Android no encontró un controlador serial compatible.",
+        )
+        if (!adapter.hasPermission) throw IllegalStateException("Falta conceder permiso USB al adaptador.")
+        return Jn106Transport(UsbSerialTransport(context, driver))
     }
 
     fun startBatchRouteRead(targets: List<MedidorEntity>) {
-        if (targets.isEmpty()) return
+        if (targets.isEmpty() || isBatchRunning) return
+        if (selectedUsb?.hasPermission != true || selectedUsb?.driver == null) {
+            batchStatusText = "Primero conecta y selecciona la antena USB OTG en Antenas."
+            currentTab = 0
+            return
+        }
         activeJob?.cancel()
         isBatchRunning = true
-        isReading = true
-        val chosenEntries = ObisCatalog.quickReadSelection.filter { selectedObis.contains(it.obis) }
-
         activeJob = scope.launch {
             ContextCompat.startForegroundService(
-                context,
-                Intent(context, MeterReadForegroundService::class.java),
+                context, Intent(context, MeterReadForegroundService::class.java),
             )
+            var ok = 0
+            var errors = 0
             try {
-                for ((idx, meter) in targets.withIndex()) {
-                    batchStatusText = "Leyendo ${idx + 1}/${targets.size}: ${meter.numeroSerie}"
+                val quickEnergy = ObisCatalog.quickReadSelection
+                    .singleOrNull { it.obis == "1.8.0" }
+                    ?: error("No existe el registro rápido 1.8.0 en el catálogo.")
+                for ((index, meter) in targets.withIndex()) {
+                    batchStatusText = "Leyendo ${index + 1}/${targets.size} · ${meter.numeroSerie}"
                     dao.upsertMedidor(meter.copy(estadoLectura = "LEYENDO"))
-
                     var detectedBrand = meter.marcaDetectada
-                    var prefix = meter.prefijoIdentificacion
-                    var firstValue = ""
-                    var hadError = false
-
-                    val manager = MeterSessionManager(createTransport())
-                    manager.runIdentificationAndRead(
-                        meter.numeroSerie,
-                        chosenEntries,
-                        serialConfig,
-                        expectedBrand = BrandClassifier.fromReference(meter.marcaReferencia),
-                        expectedBrandReference = meter.marcaReferencia,
-                    ).collect { event ->
-                        when (event) {
-                            is ReadSessionEvent.Identified -> {
-                                identification = event.info
-                                detectedBrand = event.info.brandClassification.brand.label
-                                prefix = event.info.rawLine
-                            }
-                            is ReadSessionEvent.ObisProgress -> {
-                                if (firstValue.isEmpty() && event.bccValid) {
-                                    firstValue = "${event.entry.obis}=${event.value}"
+                    var identificationPrefix = meter.prefijoIdentificacion
+                    var kwhValue = ""
+                    var failed = false
+                    val expectedBrand = BrandClassifier.fromReference(meter.marcaReferencia) ?: BrandClassifier.Brand.UNKNOWN
+                    // STAR entrega el registro equivalente de energía total como 99.3.0.
+                    // La lectura se guarda bajo el OBIS funcional 1.8.0 para conservar
+                    // compatibilidad con el listado y el exportador, sin perder decimales.
+                    // MeterSessionManager realiza la traducción STAR 1.8.0 -> 99.3.0.
+                    // Aquí solo calculamos el OBIS de respuesta esperado; no preconvertimos
+                    // la lista que recibe el gestor para evitar traducirla dos veces.
+                    val readEntries = listOf(quickEnergy)
+                    val requestedObis = if (
+                        expectedBrand == BrandClassifier.Brand.STAR ||
+                        expectedBrand == BrandClassifier.Brand.STAR34
+                    ) {
+                        BrandProfiles.entriesFor(expectedBrand, listOf(quickEnergy)).singleOrNull()?.obis
+                    } else {
+                        quickEnergy.obis
+                    } ?: error("No hay equivalencia de energía total para ${expectedBrand.label}.")
+                    try {
+                        MeterSessionManager(createTransport()).runIdentificationAndRead(
+                            meter.numeroSerie,
+                            readEntries,
+                            serialConfig,
+                            expectedBrand = expectedBrand,
+                            expectedBrandReference = meter.marcaReferencia,
+                        ).collect { event ->
+                            when (event) {
+                                is ReadSessionEvent.Identified -> {
+                                    detectedBrand = event.info.brandClassification.brand.label
+                                    identificationPrefix = event.info.rawLine
                                 }
-                                dao.guardarLectura(meter.numeroSerie, event)
+                                is ReadSessionEvent.ObisProgress -> {
+                                    if (event.entry.obis == requestedObis && event.bccValid &&
+                                        !event.value.startsWith("ERROR", ignoreCase = true)
+                                    ) {
+                                        kwhValue = event.value.trim()
+                                        dao.insertLectura(
+                                            LecturaEntity(
+                                                medidorSerie = meter.numeroSerie,
+                                                obis = "1.8.0",
+                                                descripcion = if (requestedObis == "1.8.0") {
+                                                    "Energía activa total (+A)"
+                                                } else {
+                                                    "Energía activa total (+A) · fuente STAR $requestedObis"
+                                                },
+                                                valor = kwhValue,
+                                                bccValido = true,
+                                                timestampMs = System.currentTimeMillis(),
+                                            ),
+                                        )
+                                    } else if (event.entry.obis == requestedObis) failed = true
+                                }
+                                is ReadSessionEvent.Failed -> failed = true
+                                is ReadSessionEvent.FrameLogged -> hexFrames.add(0, event.frame)
+                                else -> Unit
                             }
-                            is ReadSessionEvent.FrameLogged -> {
-                                hexFrames.add(0, event.frame)
-                                dao.guardarFrame(event.frame)
-                            }
-                            is ReadSessionEvent.Failed -> hadError = true
-                            else -> Unit
                         }
+                        if (kwhValue.isBlank()) failed = true
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (error: Exception) {
+                        failed = true
+                        batchStatusText = "Error ${meter.numeroSerie}: ${error.message}"
                     }
-
                     dao.upsertMedidor(
                         meter.copy(
                             marcaDetectada = detectedBrand,
-                            prefijoIdentificacion = prefix,
-                            estadoLectura = if (hadError) "ERROR" else "LEIDO",
-                            ultimoValorPrincipal = firstValue,
-                            ultimaLecturaMs = System.currentTimeMillis(),
+                            prefijoIdentificacion = identificationPrefix,
+                            estadoLectura = if (failed) "ERROR" else "LEIDO",
+                            ultimoValorPrincipal = if (kwhValue.isNotBlank()) "1.8.0=$kwhValue" else meter.ultimoValorPrincipal,
+                            ultimaLecturaMs = if (kwhValue.isNotBlank()) System.currentTimeMillis() else meter.ultimaLecturaMs,
                         ),
                     )
+                    if (failed) errors++ else ok++
                 }
-                batchStatusText = "Lectura por lote finalizada (${targets.size} medidores)."
+                batchStatusText = "Ruta terminada · $ok leídos · $errors con error."
             } catch (_: CancellationException) {
-                batchStatusText = "Lectura por lote cancelada por el operador."
+                batchStatusText = "Lectura detenida. Se conservaron los resultados ya guardados."
+            } catch (error: Exception) {
+                batchStatusText = "Proceso detenido: ${error.message}"
             } finally {
                 context.stopService(Intent(context, MeterReadForegroundService::class.java))
-                runCatching { dao.pruneBitacora() }
                 isBatchRunning = false
-                isReading = false
             }
         }
     }
 
     Scaffold(
+        containerColor = Navy,
         topBar = {
-            Surface(color = Color(0xFF123B5D), shadowElevation = 4.dp) {
-                androidx.compose.foundation.layout.Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            Surface(color = Navy, shadowElevation = 0.dp) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Usb, contentDescription = null, tint = Color(0xFF58D3D0))
-                    androidx.compose.foundation.layout.Column(modifier = Modifier.padding(start = 12.dp)) {
-                        Text("MEDIDORES EC", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                        Text("LECTURA · RF · DIAGNÓSTICO", color = Color(0xFFB9D3E3), style = MaterialTheme.typography.labelSmall)
+                    Surface(color = Panel, shape = MaterialTheme.shapes.large) {
+                        Icon(Icons.Default.Usb, null, tint = Cyan, modifier = Modifier.padding(12.dp).size(25.dp))
+                    }
+                    Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                        Text("MEDIDORES EC", style = MaterialTheme.typography.titleLarge)
+                        Text("RF FIELD SYSTEM  ·  QUICK READ", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    }
+                    Surface(color = Color(0xFF153B40), shape = MaterialTheme.shapes.extraLarge) {
+                        Text("1.8.0", color = Cyan, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                     }
                 }
             }
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = Panel, contentColor = Muted) {
                 NavigationBarItem(
-                    selected = currentTab == 0,
-                    onClick = { currentTab = 0 },
-                    icon = { Icon(Icons.Default.Usb, contentDescription = "Antenas") },
-                    label = { Text("Antenas") },
+                    selected = currentTab == 0, onClick = { currentTab = 0 },
+                    icon = { Icon(Icons.Default.Usb, "USB") }, label = { Text("Antenas") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
                 )
                 NavigationBarItem(
-                    selected = currentTab == 1,
-                    onClick = { currentTab = 1 },
-                    icon = { Icon(Icons.Default.Place, contentDescription = "Ruta") },
-                    label = { Text("Ruta") },
+                    selected = currentTab == 1, onClick = { currentTab = 1 },
+                    icon = { Icon(Icons.Default.Place, "Ruta") }, label = { Text("Ruta") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
                 )
                 NavigationBarItem(
-                    selected = currentTab == 2,
-                    onClick = { currentTab = 2 },
-                    icon = { Icon(Icons.Default.Search, contentDescription = "Medidor") },
-                    label = { Text("Medidor") },
+                    selected = currentTab == 2, onClick = { currentTab = 2 },
+                    icon = { Icon(Icons.Default.Schedule, "Reloj") }, label = { Text("Reloj") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
                 )
                 NavigationBarItem(
-                    selected = currentTab == 3,
-                    onClick = { currentTab = 3 },
-                    icon = { Icon(Icons.Default.List, contentDescription = "Lectura") },
-                    label = { Text("Lectura") },
-                )
-                NavigationBarItem(
-                    selected = currentTab == 4,
-                    onClick = { currentTab = 4 },
-                    icon = { Icon(Icons.Default.Schedule, contentDescription = "Reloj") },
-                    label = { Text("Reloj") },
-                )
-                NavigationBarItem(
-                    selected = currentTab == 5,
-                    onClick = { currentTab = 5 },
-                    icon = { Icon(Icons.Default.Terminal, contentDescription = "Diagnóstico") },
-                    label = { Text("Hex") },
+                    selected = currentTab == 3, onClick = { currentTab = 3 },
+                    icon = { Icon(Icons.Default.Terminal, "HEX") }, label = { Text("HEX") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
                 )
             }
         },
     ) { padding ->
-        Box(modifier = Modifier.padding(padding)) {
+        Box(Modifier.fillMaxSize().padding(padding)) {
             when (currentTab) {
                 0 -> AntenasScreen(
                     usbAdapters = usbAdapters,
-                    bleDevices = bleDevices,
-                    pairedBtDevices = pairedBtDevices,
-                    isScanningBle = isScanningBle,
-                    selectedSourceLabel = selectedSourceLabel(),
+                    selectedDeviceId = selectedUsb?.device?.deviceId,
                     serialConfig = serialConfig,
                     onSerialConfigChange = { serialConfig = it },
-                    onRefreshAll = {
+                    onRefresh = {
                         usbAdapters = UsbChipsetRegistry.scanAdapters(context)
-                        pairedBtDevices = runCatching {
-                            RfcommTransport.getPairedDevices(context)
-                        }.getOrDefault(emptyList())
+                        val id = selectedUsb?.device?.deviceId
+                        selectedUsb = usbAdapters.firstOrNull { it.device.deviceId == id }
                     },
-                    onScanBle = {
-                        scope.launch {
-                            isScanningBle = true
-                            bleDevices = runCatching {
-                                BleGattTransport.scanNearbyDevices(context)
-                            }.getOrDefault(emptyList())
-                            isScanningBle = false
-                        }
-                    },
-                    onRequestUsbPermission = { adapter ->
-                        UsbChipsetRegistry.requestUsbPermission(context, adapter.device)
-                    },
-                    onSelectUsb = { adapter ->
-                        selectedUsb = adapter
-                        selectedSource = "USB"
-                    },
-                    onSelectBle = { ble ->
-                        selectedBle = ble
-                        selectedSource = "BLE"
-                    },
-                    onSelectPairedBt = { bt ->
-                        selectedBtSpp = bt
-                        selectedSource = "BT_SPP"
-                    },
-                    onSelectTcpSimulator = {
-                        selectedSource = "TCP_SIMULADOR"
-                    },
+                    onRequestUsbPermission = { UsbChipsetRegistry.requestUsbPermission(context, it.device) },
+                    onSelectUsb = { selectedUsb = it },
                 )
                 1 -> RutaMedidoresScreen(
                     meters = routeMeters,
@@ -461,16 +340,12 @@ fun MedidoresApp() {
                     onRadiusChange = { radiusMeters = it },
                     isBatchRunning = isBatchRunning,
                     batchStatusText = batchStatusText,
-                    onRefreshGps = {
-                        operatorGps = LocationHelper.getBestLastKnownLocation(context)
-                    },
+                    onRefreshGps = { operatorGps = LocationHelper.getBestLastKnownLocation(context) },
                     onImportExcelOrCsv = {
                         routeFileLauncher.launch(
                             arrayOf(
                                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                "text/csv",
-                                "text/comma-separated-values",
-                                "*/*",
+                                "text/csv", "text/comma-separated-values", "*/*",
                             ),
                         )
                     },
@@ -478,213 +353,49 @@ fun MedidoresApp() {
                         scope.launch {
                             dao.upsertMedidor(
                                 MedidorEntity(
-                                    numeroSerie = numero,
-                                    marcaReferencia = marca,
-                                    latitud = lat,
-                                    longitud = lon,
-                                    estadoLectura = "PENDIENTE",
+                                    numeroSerie = numero, marcaReferencia = marca,
+                                    latitud = lat, longitud = lon, estadoLectura = "PENDIENTE",
                                 ),
                             )
                         }
                     },
-                    onReadSingleMeter = { m ->
-                        startBatchRouteRead(listOf(m))
-                    },
-                    onReadRadiusBatch = { targets ->
-                        startBatchRouteRead(targets)
-                    },
+                    onReadSingleMeter = { startBatchRouteRead(listOf(it)) },
+                    onReadRadiusBatch = { startBatchRouteRead(it) },
+                    onCancelBatch = { activeJob?.cancel() },
                     onExportDownload = {
                         scope.launch {
-                            val ultimos = dao.kwhTotalesRecientes().distinctBy { it.medidorSerie }
-                            val marcas = routeMeters.associate { it.numeroSerie to it.marcaDetectada }
-                            val rows = ultimos.map {
-                                DownloadRow(
-                                    medidor = it.medidorSerie,
-                                    marca = marcas[it.medidorSerie].orEmpty(),
-                                    kwhTotal = it.valor,
-                                    fechaMs = it.timestampMs,
-                                )
+                            val latest = withContext(Dispatchers.IO) { dao.kwhTotalesRecientes() }
+                                .distinctBy { it.medidorSerie }
+                            val brands = routeMeters.associate { it.numeroSerie to it.marcaDetectada }
+                            val rows = latest.map {
+                                DownloadRow(it.medidorSerie, brands[it.medidorSerie].orEmpty(), it.valor, it.timestampMs)
                             }
-                            val texto = DownloadCsv.build(rows)
+                            val csv = DownloadCsv.build(rows)
                             val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "Descarga kWh total")
-                                putExtra(Intent.EXTRA_TEXT, texto)
+                                type = "text/csv"
+                                putExtra(Intent.EXTRA_SUBJECT, "Lecturas 1.8.0 - Energía activa")
+                                putExtra(Intent.EXTRA_TEXT, csv)
                             }
-                            context.startActivity(Intent.createChooser(send, "Exportar kWh"))
-                        }
-                    },
-                    onCancelBatch = {
-                        activeJob?.cancel()
-                        isBatchRunning = false
-                        isReading = false
-                    },
-                )
-                2 -> BuscarMedidorScreen(
-                    meterId = meterId,
-                    onMeterIdChange = { meterId = it },
-                    brandReference = manualBrandReference,
-                    onBrandReferenceChange = { manualBrandReference = it },
-                    identification = identification,
-                    isBusy = isReading,
-                    onIdentifyAndRead = {
-                        startSingleSession(meterId)
-                        currentTab = 3
-                    },
-                )
-                3 -> LecturaScreen(
-                    catalog = ObisCatalog.quickReadSelection,
-                    selectedObis = selectedObis,
-                    onToggleObis = { obis ->
-                        selectedObis = if (selectedObis.contains(obis)) {
-                            selectedObis - obis
-                        } else {
-                            selectedObis + obis
-                        }
-                    },
-                    progressCurrent = progressCurrent,
-                    progressTotal = progressTotal,
-                    isReading = isReading,
-                    results = results,
-                    onStartRead = { startSingleSession(meterId) },
-                    onCancelRead = {
-                        activeJob?.cancel()
-                        isReading = false
-                        hexFrames.add(0, HexLogFrame("INFO", "", "", "Lectura cancelada por el operador"))
-                    },
-                )
-                4 -> EscrituraScreen(
-                    meterId = meterId,
-                    onMeterIdChange = { meterId = it },
-                    selectedSourceLabel = selectedSourceLabel(),
-                    backupValue = clockBackupValue,
-                    lastOutcomeText = clockOutcomeText,
-                    isBusy = isReading,
-                    auditHistory = auditHistory,
-                    onReadBackup = { obis ->
-                        isReading = true
-                        clockOutcomeText = ""
-                        scope.launch {
-                            runCatching {
-                                val entry = ObisCatalog.clockEntries.firstOrNull { it.obis == obis }
-                                    ?: ObisCatalog.clockEntries.first()
-                                val manager = MeterSessionManager(createTransport())
-                                manager.runIdentificationAndRead(meterId, listOf(entry), serialConfig).collect { ev ->
-                                    when (ev) {
-                                        is ReadSessionEvent.ObisProgress -> clockBackupValue = ev.value
-                                        is ReadSessionEvent.FrameLogged -> hexFrames.add(0, ev.frame)
-                                        is ReadSessionEvent.Failed -> clockOutcomeText = ev.reason
-                                        else -> Unit
-                                    }
-                                }
-                            }.onFailure { err ->
-                                clockOutcomeText = err.message ?: "Error leyendo respaldo"
-                            }
-                            isReading = false
-                        }
-                    },
-                    onExecuteClockWrite = { obis, newValue, confirmed ->
-                        isReading = true
-                        clockOutcomeText = ""
-                        scope.launch {
-                            runCatching {
-                                val manager = MeterSessionManager(createTransport())
-                                val outcome = manager.runControlledClockWrite(
-                                    meterId = meterId,
-                                    obis = obis,
-                                    newValue = newValue,
-                                    confirmed = confirmed,
-                                    config = serialConfig,
-                                )
-                                outcome.frames.reversed().forEach { hexFrames.add(0, it) }
-                                dao.insertEscritura(
-                                    EscrituraEntity(
-                                        medidorSerie = meterId,
-                                        obis = outcome.obis,
-                                        valorRespaldo = outcome.backupValue,
-                                        valorNuevo = outcome.newValue,
-                                        valorRelectura = outcome.rereadValue,
-                                        verificada = outcome.verified,
-                                        timestampMs = System.currentTimeMillis(),
-                                    ),
-                                )
-                                clockBackupValue = outcome.rereadValue
-                                clockOutcomeText = if (outcome.verified) {
-                                    "VERIFICADO: ${outcome.obis} = ${outcome.rereadValue} (ACK recibido)"
-                                } else {
-                                    "ERROR: Relectura=${outcome.rereadValue} vs Esperado=${outcome.newValue}"
-                                }
-                            }.onFailure { err ->
-                                clockOutcomeText = "Error: ${err.message}"
-                            }
-                            isReading = false
-                        }
-                    },
-                    labEnabled = labMode,
-                    onSetLabMode = { labMode = it },
-                    onExecuteLabReset = { obis, phrase, password ->
-                        isReading = true
-                        clockOutcomeText = ""
-                        scope.launch {
-                            runCatching {
-                                val manager = MeterSessionManager(createTransport())
-                                val outcome = manager.runLabReset(meterId, obis, phrase, password, serialConfig)
-                                outcome.frames.reversed().forEach { hexFrames.add(0, it) }
-                                dao.insertEscritura(
-                                    EscrituraEntity(
-                                        medidorSerie = meterId,
-                                        obis = outcome.obis,
-                                        valorRespaldo = outcome.backupValue,
-                                        valorNuevo = outcome.newValue,
-                                        valorRelectura = outcome.rereadValue,
-                                        verificada = outcome.verified,
-                                        timestampMs = System.currentTimeMillis(),
-                                    ),
-                                )
-                                clockBackupValue = outcome.rereadValue
-                                clockOutcomeText = if (outcome.verified) {
-                                    "RESET VERIFICADO (lab): ${outcome.obis} = ${outcome.rereadValue}"
-                                } else {
-                                    "RESET NO VERIFICADO: relectura=${outcome.rereadValue} · restaurado=${outcome.restored}"
-                                }
-                            }.onFailure { err -> clockOutcomeText = "Error: ${err.message}" }
-                            isReading = false
+                            context.startActivity(Intent.createChooser(send, "Exportar lecturas"))
                         }
                     },
                 )
-                5 -> DiagnosticoScreen(
+                2 -> ClockWritePlaceholder()
+                3 -> DiagnosticoScreen(
                     frames = hexFrames,
                     onClear = { hexFrames.clear() },
-                    onExportPcap = {
-                        pcapExportLauncher.launch("medidores_ec_serial_${System.currentTimeMillis()}.pcap")
-                    },
+                    onExportPcap = { pcapExportLauncher.launch("medidores_ec_serial_${System.currentTimeMillis()}.pcap") },
                 )
             }
         }
     }
 }
 
-private suspend fun MedidorDao.guardarLectura(serie: String, p: ReadSessionEvent.ObisProgress) {
-    insertLectura(
-        LecturaEntity(
-            medidorSerie = serie,
-            obis = p.entry.obis,
-            descripcion = p.entry.nameEs,
-            valor = p.value,
-            bccValido = p.bccValid,
-            timestampMs = System.currentTimeMillis(),
-        ),
-    )
-}
-
-private suspend fun MedidorDao.guardarFrame(f: HexLogFrame) {
-    insertBitacora(
-        BitacoraEntity(
-            direccion = f.direction,
-            hex = f.hex,
-            ascii = f.ascii,
-            detalle = f.detail,
-            timestampMs = f.timestampMs,
-        ),
-    )
+@Composable
+private fun ClockWritePlaceholder() {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("RELOJ · ESCRITURA", style = MaterialTheme.typography.headlineSmall, color = Cyan)
+        Text("Esta sección queda reservada para configurar o escribir la hora y fecha del medidor. No ejecuta lecturas ni modificaciones por ahora.", color = Muted, style = MaterialTheme.typography.bodyLarge)
+        Text("El procedimiento de escritura lo definiremos y validaremos por separado antes de habilitarlo.", color = Muted)
+    }
 }

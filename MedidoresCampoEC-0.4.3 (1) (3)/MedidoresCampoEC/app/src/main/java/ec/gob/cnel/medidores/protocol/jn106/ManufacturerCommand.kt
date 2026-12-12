@@ -20,7 +20,15 @@ object ManufacturerCommand {
         require(normalized in supported) {
             "La marca '$normalized' no figura en la selección de fabricantes del programa NBJN."
         }
-        return "at+manufacturer=$normalized\r\n".toByteArray(StandardCharsets.US_ASCII)
+        // El monitor NBJN confirma que STAR responde al nombre en minúsculas.
+        // Mantener intactos los nombres/casos de las demás familias.
+        val wireName = when (normalized) {
+            "STAR" -> "star"
+            "STAR34" -> "star34"
+            "WASION" -> "weisheng___"
+            else -> normalized
+        }
+        return "at+manufacturer=$wireName\r\n".toByteArray(StandardCharsets.US_ASCII)
     }
 
     fun forBrand(
@@ -51,7 +59,8 @@ object ManufacturerCommand {
         if (key.isEmpty() || key in setOf("AUTO", "AUTOMATICO", "AUTOMATICA")) return null
         return when (key) {
             "XLE", "XXLE" -> "XILE"
-            "NB", "JNM", "JNM34", "NINGBOJNM", "JNMCNEL105BR", "JNMCNEL109F", "JNMCNEL149A", "JNMCNELCORP", "JNMCNELEOR" -> "NINGBO"
+            // El programa NBJN configura la familia NINGBO/JNM con el nombre JNZN.
+            "NINGBO", "NB", "JNM", "JNM34", "NINGBOJNM", "JNMCNEL105BR", "JNMCNEL109F", "JNMCNEL149A", "JNMCNELCORP", "JNMCNELEOR" -> "JNZN"
             "WSE" -> "WASION"
             "SUN" -> "SUNRISE"
             "AUX" -> "SANXING"

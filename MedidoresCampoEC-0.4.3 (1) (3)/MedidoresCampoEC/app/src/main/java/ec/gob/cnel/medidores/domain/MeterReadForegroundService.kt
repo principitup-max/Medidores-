@@ -28,7 +28,7 @@ class MeterReadForegroundService : Service() {
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("Lectura IEC 62056-21 en curso")
             .setContentText("Manteniendo comunicación con antena/medidor")
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(android.R.drawable.stat_sys_upload)
             .build()
 
         startForeground(NOTIFICATION_ID, notification)

@@ -182,7 +182,9 @@ object RouteFileParser {
             "sunrise", "sun" -> "SUNRISE"
             "wasion", "wse" -> "WASION"
             "sanxing", "sangxing", "aux" -> "SANXING"
-            "jianan", "jn" -> "JIANAN"
+            "jianan", "jn", "jnzn" -> "JIANAN"
+            "star" -> "STAR"
+            "star34" -> "STAR34"
             else -> value.trim().uppercase()
         }
     }

@@ -2,7 +2,7 @@ name: Build APKs
 
 on:
   push:
-    branches: [ main, master, "feature/**" ]
+    branches: [ main, master, "feature/**", "redesign-usb-route-fast" ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
