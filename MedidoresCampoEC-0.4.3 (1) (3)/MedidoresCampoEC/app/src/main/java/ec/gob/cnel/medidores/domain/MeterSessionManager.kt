@@ -156,7 +156,13 @@ class MeterSessionManager(
             val detectedBrand = identified.brandClassification.brand
             emit(ReadSessionEvent.Identified(identified))
 
-            if (expectedBrand != null && expectedBrand != detectedBrand) {
+            // NINGBO y JIANAN son alias de la misma familia JNM/JNZN en este proyecto.
+            // La respuesta /JNM puede identificar el mismo equipo con cualquiera de los dos nombres;
+            // no debe bloquearse una lectura válida por esa diferencia de etiqueta.
+            val sameJnmFamily = setOf(expectedBrand, detectedBrand).containsAll(
+                setOf(BrandClassifier.Brand.NINGBO, BrandClassifier.Brand.JIANAN),
+            )
+            if (expectedBrand != null && expectedBrand != detectedBrand && !sameJnmFamily) {
                 val detail = if (detectedBrand == BrandClassifier.Brand.UNKNOWN) {
                     "La marca declarada es ${expectedBrand.label}, pero el medidor no devolvió una identificación reconocida."
                 } else {
