@@ -156,7 +156,7 @@ class MeterSessionManagerTest {
     }
 
     @Test
-    fun \`SANXING ejecuta identificacion P0 P2 y lectura rapida sin pasar por IEC\`() {
+    fun `SANXING ejecuta identificacion P0 P2 y lectura rapida sin pasar por IEC`() {
         val id = "/AUX7N23U93 N02.Y1.J0\u0000\r\n".toByteArray(Charsets.US_ASCII)
         val challenge = "81085579"
         val p0Body = ("P0" + 0x02.toChar() + "($challenge)" + 0x03.toChar()).toByteArray(Charsets.US_ASCII)
@@ -169,9 +169,9 @@ class MeterSessionManagerTest {
         var readBcc = 0
         readBody.forEach { readBcc = readBcc xor (it.toInt() and 0xFF) }
         val readResponse = byteArrayOf(0x7F, Iec21.STX) + readBody + readBcc.toByte()
-        val t = FakeTransport(mutableListOf(id, p0, authAck, readResponse))
+        val t = FakeTransport(mutableListOf("at+manufacturer=ok".toByteArray(Charsets.US_ASCII), id, p0, authAck, readResponse))
         val events = runBlocking {
-            MeterSessionManager(t).runIdentificationAndRead(
+            MeterSessionManager(ec.gob.cnel.medidores.transport.Jn106Transport(t)).runIdentificationAndRead(
                 "20230036841",
                 ec.gob.cnel.medidores.protocol.catalog.ObisCatalog.quickReadSelection,
                 expectedBrand = ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.SANXING,
@@ -180,6 +180,7 @@ class MeterSessionManagerTest {
         val reading = events.filterIsInstance<ReadSessionEvent.ObisProgress>().single()
         assertEquals("12345.67", reading.value)
         assertTrue(reading.bccValid)
+        assertTrue(t.written.first().contentEquals("at+manufacturer=SANXING\r\n".toByteArray(Charsets.US_ASCII)))
         assertTrue(t.written.any { it.contentEquals(byteArrayOf('/'.code.toByte())) })
         assertTrue(t.written.any { it.contentEquals("?20230036841!\r\n".toByteArray(Charsets.US_ASCII)) })
         assertTrue(t.written.any {
