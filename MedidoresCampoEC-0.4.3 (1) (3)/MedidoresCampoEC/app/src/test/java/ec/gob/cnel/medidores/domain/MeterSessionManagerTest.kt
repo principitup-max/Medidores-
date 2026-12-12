@@ -181,7 +181,7 @@ class MeterSessionManagerTest {
         assertEquals("12345.67", reading.value)
         assertTrue(reading.bccValid)
         assertTrue(t.written.any { it.contentEquals(byteArrayOf('/'.code.toByte())) })
-        assertTrue(t.written.any { it.contentEquals("?20230036841!\\r\\n".toByteArray(Charsets.US_ASCII)) })
+        assertTrue(t.written.any { it.contentEquals("?20230036841!\r\n".toByteArray(Charsets.US_ASCII)) })
         assertTrue(t.written.any {
             it.contentEquals(ec.gob.cnel.medidores.protocol.sanxing.SanxingProtocol.buildP2Frame(challenge))
         })
