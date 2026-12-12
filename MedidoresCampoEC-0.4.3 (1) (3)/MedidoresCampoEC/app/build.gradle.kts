@@ -69,9 +69,6 @@ dependencies {
     // USB-serial (Sección 4)
     implementation("com.github.mik3y:usb-serial-for-android:3.8.1")
 
-    // BLE Nordic (Sección 4 - preparado para Fase 1/4)
-    implementation("no.nordicsemi.android:ble:2.9.0")
-
     // Room persistence (Sección 4)
     val roomVersion = "2.6.1"
     implementation("androidx.room:room-runtime:$roomVersion")

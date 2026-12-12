@@ -38,7 +38,7 @@ fun BuscarMedidorScreen(
     var brandMenuExpanded by remember { mutableStateOf(false) }
     val brandOptions = listOf(
         "AUTO", "NINGBO", "JIANAN", "XILE", "SUNRISE", "WASION",
-        "STAR", "STAR34", "SANXING", "WASION34", "HEXING",
+        "STAR", "SANXING", "WASION34", "HEXING",
         "CONTELECA", "SONGHE", "SENTAI", "TRJ", "JH",
     )
 
@@ -105,7 +105,7 @@ fun BuscarMedidorScreen(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "Marca detectada: ${identification.brandClassification.brand.label}",
+                        text = "Marca detectada: ${if (identification.brandClassification.brand == ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.STAR34) "STAR" else identification.brandClassification.brand.label}",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Spacer(modifier = Modifier.height(4.dp))

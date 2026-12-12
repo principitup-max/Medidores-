@@ -6,6 +6,7 @@ import ec.gob.cnel.medidores.protocol.iec62056.Iec21
 import ec.gob.cnel.medidores.protocol.jn106.ManufacturerCommand
 import ec.gob.cnel.medidores.protocol.jn106.StarProtocol
 import ec.gob.cnel.medidores.protocol.jn106.StarResponseParser
+import ec.gob.cnel.medidores.protocol.sanxing.SanxingProtocol
 import ec.gob.cnel.medidores.transport.Jn106Transport
 import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier
 import ec.gob.cnel.medidores.transport.SerialConfig
@@ -78,8 +79,11 @@ class MeterSessionManager(
                         "TX/RX del programa NBJN original para portar esta familia."
                 )
             }
+            // Mantener la configuración serial validada en el monitor NBJN.
+            // STAR también respondió a 19200 8N1; no forzar 300/7E1.
             transport.open(config)
-            emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Transporte abierto (${config.baudRate} 8N1)")))
+            val serialDescription = "${config.baudRate} 8N1"
+            emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Transporte abierto ($serialDescription)")))
 
             // The desktop configures the JN106 manufacturer before the meter session.
             if (transport is Jn106Transport && expectedBrand != null && expectedBrand != BrandClassifier.Brand.UNKNOWN) {
@@ -88,7 +92,16 @@ class MeterSessionManager(
                     transport.write(manufacturerTx)
                     val wireTx = transport.encodeForLog(manufacturerTx)
                     emit(ReadSessionEvent.FrameLogged(HexLogFrame("TX", Iec21.toHex(wireTx), printable(wireTx), "Configurar fabricante JN106: ${expectedBrandReference ?: expectedBrand.label}")))
-                    val manufacturerRx = transport.read(minOf(config.timeoutMs, 2000L), 256)
+                    var manufacturerRx = ByteArray(0)
+                    if (expectedBrand == BrandClassifier.Brand.SANXING) {
+                        for (attempt in 0 until 5) {
+                            val chunk = transport.read(if (attempt == 0) minOf(config.timeoutMs, 2000L) else 250L, 256)
+                            if (chunk.isNotEmpty()) manufacturerRx += chunk
+                            if (manufacturerRx.toString(Charsets.US_ASCII).contains("at+manufacturer=ok", ignoreCase = true)) break
+                        }
+                    } else {
+                        manufacturerRx = transport.read(minOf(config.timeoutMs, 2000L), 256)
+                    }
                     emit(ReadSessionEvent.FrameLogged(HexLogFrame(if (manufacturerRx.isEmpty()) "INFO" else "RX", Iec21.toHex(manufacturerRx), printable(manufacturerRx), if (manufacturerRx.isEmpty()) "Sin respuesta de confirmación a AT+manufacturer; se continúa con identificación" else "Respuesta a configuración de fabricante JN106")))
                 }
             }
@@ -120,7 +133,7 @@ class MeterSessionManager(
                         val accumulator = StarResponseParser.Accumulator()
                         var completeFrames = accumulator.append(response)
                         var extraReads = 0
-                        while (completeFrames.isEmpty() && extraReads < 3) {
+                        while (completeFrames.isEmpty() && extraReads < 8) {
                             val more = transport.read(250L, 2048)
                             if (more.isEmpty()) break
                             receivedBytes += more.size
@@ -144,19 +157,49 @@ class MeterSessionManager(
                         }
                     }
                 }
-                emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Captura STAR terminada: ${starEntries.size} consultas, $responseCount respuestas, $receivedBytes bytes RX. No se inventaron valores; falta portar STAR_list_Rcv.")))
+                emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Lectura STAR terminada: ${starEntries.size} consultas, $responseCount respuestas, $receivedBytes bytes RX.")))
+                emit(ReadSessionEvent.Closed)
+                return@flow
+            }
+
+            if (expectedBrand == BrandClassifier.Brand.SANXING) {
+                val idFrames = mutableListOf<HexLogFrame>()
+                val identification = identifySanxing(meterId, config) { idFrames.add(it) }
+                idFrames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
+                emit(ReadSessionEvent.Identified(identification))
+                if (identification.brandClassification.brand != BrandClassifier.Brand.SANXING) {
+                    throw IllegalStateException(
+                        "Se seleccionó SANXING, pero el medidor respondió \${identification.rawLine}.",
+                    )
+                }
+                val selected = BrandProfiles.entriesFor(BrandClassifier.Brand.SANXING, obisList)
+                    .singleOrNull { it.obis == "1.8.0" }
+                    ?: throw IllegalStateException("SANXING: no se encontró la selección rápida 1.8.0.")
+                val readFrames = mutableListOf<HexLogFrame>()
+                val reading = readSanxingQuickEnergy(config) { readFrames.add(it) }
+                readFrames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
+                emit(ReadSessionEvent.ObisProgress(1, 1, selected, reading.value, true))
+                emit(ReadSessionEvent.FrameLogged(HexLogFrame(
+                    "INFO", "", "", "SANXING 1.8.0: valor ${reading.value}; BCC válido.",
+                )))
                 emit(ReadSessionEvent.Closed)
                 return@flow
             }
 
             val idFrames = mutableListOf<HexLogFrame>()
-            val identification = runCatching { identify(meterId, config) { idFrames.add(it) } }
+            val identification = runCatching { identify(meterId, config, expectedBrand) { idFrames.add(it) } }
             idFrames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
             val identified = identification.getOrThrow()
             val detectedBrand = identified.brandClassification.brand
             emit(ReadSessionEvent.Identified(identified))
 
-            if (expectedBrand != null && expectedBrand != detectedBrand) {
+            // NINGBO y JIANAN son alias de la misma familia JNM/JNZN en este proyecto.
+            // La respuesta /JNM puede identificar el mismo equipo con cualquiera de los dos nombres;
+            // no debe bloquearse una lectura válida por esa diferencia de etiqueta.
+            val sameJnmFamily = setOf(expectedBrand, detectedBrand).containsAll(
+                setOf(BrandClassifier.Brand.NINGBO, BrandClassifier.Brand.JIANAN),
+            )
+            if (expectedBrand != null && expectedBrand != detectedBrand && !sameJnmFamily) {
                 val detail = if (detectedBrand == BrandClassifier.Brand.UNKNOWN) {
                     "La marca declarada es ${expectedBrand.label}, pero el medidor no devolvió una identificación reconocida."
                 } else {
@@ -269,7 +312,7 @@ class MeterSessionManager(
 
         transport.open(config)
         try {
-            val identified = identify(meterId, config, log)
+            val identified = identify(meterId, config, log = log)
 
             // Trama ACK de modo C tras identificar (XLE y NINGBO), igual que en lectura.
             if (BrandProfiles.of(identified.brandClassification.brand)?.needsModeAck == true) {
@@ -340,13 +383,108 @@ class MeterSessionManager(
         }
     }
 
-    private suspend fun identify(
+    private suspend fun identifySanxing(
         meterId: String,
         config: SerialConfig,
         log: (HexLogFrame) -> Unit,
     ): Iec21.IdentificationResponse {
+        val cleanId = meterId.trim()
+        require(cleanId.isNotEmpty() && cleanId.all { it.isDigit() }) {
+            "SANXING requiere el número de medidor de ocho o más dígitos."
+        }
+        val slash = byteArrayOf('/'.code.toByte())
+        transport.write(slash)
+        log(HexLogFrame("TX", Iec21.toHex(slash), printable(slash), "SANXING: prefijo de identificación /"))
+        val request = "?$cleanId!\r\n".toByteArray(Charsets.US_ASCII)
+        transport.write(request)
+        log(HexLogFrame("TX", Iec21.toHex(request), printable(request), "SANXING: identificación ?ID!"))
+
+        var received = ByteArray(0)
+        repeat(config.retries.coerceAtLeast(1) + 5) { attempt ->
+            val chunk = transport.read(if (attempt == 0) config.timeoutMs else 300L, 256)
+            if (chunk.isNotEmpty()) {
+                received += chunk
+                log(HexLogFrame("RX", Iec21.toHex(chunk), printable(chunk), "SANXING: respuesta de identificación"))
+            }
+            val slashIndex = received.indexOf('/'.code.toByte())
+            if (slashIndex >= 0 && received.copyOfRange(slashIndex, received.size).contains(Iec21.LF)) {
+                val line = received.copyOfRange(slashIndex, received.size)
+                return Iec21.parseIdentificationResponse(line)
+            }
+        }
+        throw IllegalStateException("SANXING no respondió a la identificación /?ID!.")
+    }
+
+    private suspend fun readSanxingQuickEnergy(
+        config: SerialConfig,
+        log: (HexLogFrame) -> Unit,
+    ): SanxingProtocol.ReadValue {
+        val ack = byteArrayOf(Iec21.ACK)
+        transport.write(ack)
+        log(HexLogFrame("TX", Iec21.toHex(ack), printable(ack), "SANXING: ACK de identificación"))
+        val mode = "061\r\n".toByteArray(Charsets.US_ASCII)
+        transport.write(mode)
+        log(HexLogFrame("TX", Iec21.toHex(mode), printable(mode), "SANXING: selección de modo 061"))
+
+        var challengeBytes = ByteArray(0)
+        var challenge: String? = null
+        for (attempt in 0 until 10) {
+            val chunk = transport.read(if (attempt == 0) config.timeoutMs else 350L, 512)
+            if (chunk.isNotEmpty()) {
+                challengeBytes += chunk
+                log(HexLogFrame("RX", Iec21.toHex(chunk), printable(chunk), "SANXING: reto P0"))
+                challenge = SanxingProtocol.parseChallenge(challengeBytes)
+            }
+            if (challenge != null) break
+        }
+        val p0 = challenge ?: throw IllegalStateException("SANXING no entregó un reto P0 válido.")
+        val p2 = SanxingProtocol.buildP2Frame(p0)
+        transport.write(p2)
+        log(HexLogFrame("TX", Iec21.toHex(p2), printable(p2), "SANXING: respuesta P2 calculada"))
+
+        var authenticated = false
+        for (attempt in 0 until 8) {
+            val chunk = transport.read(if (attempt == 0) config.timeoutMs else 300L, 256)
+            if (chunk.isNotEmpty()) {
+                log(HexLogFrame("RX", Iec21.toHex(chunk), printable(chunk), "SANXING: confirmación P2"))
+                if (chunk.any { it == Iec21.ACK }) authenticated = true
+            }
+            if (authenticated) break
+        }
+        if (!authenticated) throw IllegalStateException("SANXING no confirmó la autenticación P2.")
+
+        val request = SanxingProtocol.buildReadFrame()
+        transport.write(request)
+        log(HexLogFrame("TX", Iec21.toHex(request), printable(request), "SANXING: lectura rápida energía activa total"))
+        var responseBytes = ByteArray(0)
+        repeat(10) { attempt ->
+            val chunk = transport.read(if (attempt == 0) config.timeoutMs else 350L, 1024)
+            if (chunk.isNotEmpty()) {
+                responseBytes += chunk
+                log(HexLogFrame("RX", Iec21.toHex(chunk), printable(chunk), "SANXING: respuesta R1 energía"))
+                val parsed = runCatching { SanxingProtocol.parseReadValue(responseBytes) }.getOrNull()
+                if (parsed != null) {
+                    val close = Iec21.buildCloseCommand()
+                    transport.write(close)
+                    log(HexLogFrame("TX", Iec21.toHex(close), printable(close), "SANXING: cierre B0"))
+                    return parsed
+                }
+            }
+        }
+        throw IllegalStateException("SANXING no devolvió un valor R1 válido para energía activa total.")
+    }
+
+    private suspend fun identify(
+        meterId: String,
+        config: SerialConfig,
+        expectedBrand: BrandClassifier.Brand? = null,
+        log: (HexLogFrame) -> Unit,
+    ): Iec21.IdentificationResponse {
         val rx = sendAndRead(
-            tx = Iec21.buildIdentificationRequest(meterId),
+            tx = if (expectedBrand == BrandClassifier.Brand.SANXING) {
+                // La traza de escritorio AUX inicia con ?ID! (sin la barra IEC inicial).
+                "?${meterId.trim()}!\r\n".toByteArray(Charsets.US_ASCII)
+            } else Iec21.buildIdentificationRequest(meterId),
             label = "Identificación /?ID!",
             config = config,
             maxBytes = 256,

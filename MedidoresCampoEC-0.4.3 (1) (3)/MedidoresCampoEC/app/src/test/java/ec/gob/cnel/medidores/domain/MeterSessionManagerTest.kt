@@ -134,8 +134,6 @@ class MeterSessionManagerTest {
     fun `marcas sin protocolo validado no abren puerto ni envian comandos`() {
         val pendingBrands = listOf(
             ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.WASION34,
-            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.SANXING,
-            ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.JIANAN,
             ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.HEXING,
             ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.CONTELECA,
             ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.SONGHE,
@@ -155,6 +153,43 @@ class MeterSessionManagerTest {
             assertFalse(transport.isOpen)
             assertTrue(transport.written.isEmpty())
         }
+    }
+
+    @Test
+    fun `SANXING ejecuta identificacion P0 P2 y lectura rapida sin pasar por IEC`() {
+        val id = "/AUX7N23U93 N02.Y1.J0\u0000\r\n".toByteArray(Charsets.US_ASCII)
+        val challenge = "81085579"
+        val p0Body = ("P0" + 0x02.toChar() + "($challenge)" + 0x03.toChar()).toByteArray(Charsets.US_ASCII)
+        var p0Bcc = 0
+        p0Body.forEach { p0Bcc = p0Bcc xor (it.toInt() and 0xFF) }
+        val p0 = byteArrayOf(0x7F, 0x01) + p0Body + p0Bcc.toByte()
+        val authAck = byteArrayOf(0x7F, Iec21.ACK)
+        val code = ec.gob.cnel.medidores.protocol.sanxing.SanxingProtocol.QUICK_ENERGY_OBJECT
+        val readBody = (code + "(12345.67)" + 0x03.toChar()).toByteArray(Charsets.US_ASCII)
+        var readBcc = 0
+        readBody.forEach { readBcc = readBcc xor (it.toInt() and 0xFF) }
+        val readResponse = byteArrayOf(0x7F, Iec21.STX) + readBody + readBcc.toByte()
+        val t = FakeTransport(mutableListOf("at+manufacturer=ok".toByteArray(Charsets.US_ASCII), id, p0, authAck, readResponse))
+        val events = runBlocking {
+            MeterSessionManager(ec.gob.cnel.medidores.transport.Jn106Transport(t)).runIdentificationAndRead(
+                "20230036841",
+                ec.gob.cnel.medidores.protocol.catalog.ObisCatalog.quickReadSelection,
+                expectedBrand = ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier.Brand.SANXING,
+            ).toList()
+        }
+        val reading = events.filterIsInstance<ReadSessionEvent.ObisProgress>().single()
+        assertEquals("12345.67", reading.value)
+        assertTrue(reading.bccValid)
+        assertTrue(t.written.first().contentEquals("at+manufacturer=SANXING\r\n".toByteArray(Charsets.US_ASCII)))
+        assertTrue(t.written.any { it.contentEquals(byteArrayOf('/'.code.toByte())) })
+        assertTrue(t.written.any { it.contentEquals("?20230036841!\r\n".toByteArray(Charsets.US_ASCII)) })
+        assertTrue(t.written.any {
+            it.contentEquals(ec.gob.cnel.medidores.protocol.sanxing.SanxingProtocol.buildP2Frame(challenge))
+        })
+        assertTrue(t.written.any {
+            it.contentEquals(ec.gob.cnel.medidores.protocol.sanxing.SanxingProtocol.buildReadFrame())
+        })
+        assertTrue(t.written.last().contentEquals(Iec21.buildCloseCommand()))
     }
 
 }

@@ -56,7 +56,7 @@ fun RutaMedidoresScreen(
     var manualLat by remember { mutableStateOf("") }
     var manualLon by remember { mutableStateOf("") }
 
-    val brandChoices = listOf("AUTO", "NINGBO", "XLE", "SUNRISE", "WASION", "SANXING", "JIANAN")
+    val brandChoices = listOf("AUTO", "NINGBO", "XLE", "SUNRISE", "WASION", "SANXING", "JIANAN", "STAR", "STAR34")
 
     val sortedRows: List<MeterRouteRow> = remember(meters, operatorGps) {
         meters.map { m ->
@@ -203,7 +203,16 @@ fun RutaMedidoresScreen(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        brandChoices.drop(4).forEach { b ->
+                        brandChoices.drop(4).take(4).forEach { b ->
+                            FilterChip(
+                                selected = manualMarca == b,
+                                onClick = { manualMarca = b },
+                                label = { Text(b) },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        brandChoices.drop(8).forEach { b ->
                             FilterChip(
                                 selected = manualMarca == b,
                                 onClick = { manualMarca = b },

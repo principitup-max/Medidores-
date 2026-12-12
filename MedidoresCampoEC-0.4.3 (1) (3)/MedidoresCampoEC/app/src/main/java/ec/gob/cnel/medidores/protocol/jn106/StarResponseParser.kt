@@ -76,13 +76,17 @@ object StarResponseParser {
             (((it.toInt() and 0xFF) - 0x33) and 0xFF).toByte()
         }.toByteArray()
         val decoded = String(decodedBytes, StandardCharsets.US_ASCII)
-        val open = decoded.indexOf('(')
+        // Las respuestas STAR reales del NBJN llevan un prefijo binario "ST\\u0000\\u0000"
+        // y después OBIS(valor); las pruebas antiguas también usan OBISValue(valor).
+        // Buscar el primer OBIS imprimible evita interpretar el prefijo como parte del código.
+        val obisMatch = Regex("\\d+(?:\\.\\d+){2,}").find(decoded) ?: return null
+        val obis = obisMatch.value
+        val open = decoded.indexOf('(', obisMatch.range.last + 1)
         val close = if (open >= 0) decoded.indexOf(')', open + 1) else -1
-        if (open < 5 || close <= open + 1) return null
+        if (close <= open + 1) return null
 
-        // The desktop strips the five-character "Value" label immediately before '('.
-        val obis = decoded.substring(0, open - 5).trim('\u0000', ' ', '\r', '\n')
-        val value = decoded.substring(open + 1, close).trim('\u0000', ' ', '\r', '\n')
+        val value = decoded.substring(open + 1, close)
+            .trim('\u0000', ' ', '\r', '\n', ';')
         if (obis.isBlank() || value.isBlank()) return null
 
         // STAR_list_Rcv sums all frame bytes before the checksum and compares the result.
