@@ -78,18 +78,10 @@ class MeterSessionManager(
                         "TX/RX del programa NBJN original para portar esta familia."
                 )
             }
-            // STAR/STAR34 reproduce la configuración real del programa NBJN:
-            // 300 baudios, 7 bits, paridad par y 1 bit de parada (7E1).
-            // Las demás marcas conservan exactamente la configuración recibida.
-            val isStarProtocol = expectedBrand == BrandClassifier.Brand.STAR ||
-                expectedBrand == BrandClassifier.Brand.STAR34
-            val sessionConfig = if (isStarProtocol) {
-                config.copy(baudRate = 300, dataBits = 7, stopBits = 1, parity = 2)
-            } else {
-                config
-            }
-            transport.open(sessionConfig)
-            val serialDescription = if (isStarProtocol) "STAR 300 7E1" else "${config.baudRate} 8N1"
+            // Mantener la configuración serial validada en el monitor NBJN.
+            // STAR también respondió a 19200 8N1; no forzar 300/7E1.
+            transport.open(config)
+            val serialDescription = "${config.baudRate} 8N1"
             emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Transporte abierto ($serialDescription)")))
 
             // The desktop configures the JN106 manufacturer before the meter session.
@@ -122,7 +114,7 @@ class MeterSessionManager(
                     transport.write(request)
                     val wireTx = transport.encodeForLog(request)
                     emit(ReadSessionEvent.FrameLogged(HexLogFrame("TX", Iec21.toHex(wireTx), printable(wireTx), "STAR ${index + 1}/${starEntries.size} · OBIS ${entry.obis} · ${entry.nameEs}")))
-                    val response = transport.read(sessionConfig.timeoutMs, 2048)
+                    val response = transport.read(config.timeoutMs, 2048)
                     if (response.isEmpty()) {
                         emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "STAR ${entry.obis}: sin respuesta dentro de ${config.timeoutMs} ms")))
                     } else {
