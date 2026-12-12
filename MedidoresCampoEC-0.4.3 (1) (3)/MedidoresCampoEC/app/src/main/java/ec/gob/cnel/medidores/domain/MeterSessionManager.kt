@@ -92,7 +92,16 @@ class MeterSessionManager(
                     transport.write(manufacturerTx)
                     val wireTx = transport.encodeForLog(manufacturerTx)
                     emit(ReadSessionEvent.FrameLogged(HexLogFrame("TX", Iec21.toHex(wireTx), printable(wireTx), "Configurar fabricante JN106: ${expectedBrandReference ?: expectedBrand.label}")))
-                    val manufacturerRx = transport.read(minOf(config.timeoutMs, 2000L), 256)
+                    var manufacturerRx = ByteArray(0)
+                    if (expectedBrand == BrandClassifier.Brand.SANXING) {
+                        for (attempt in 0 until 5) {
+                            val chunk = transport.read(if (attempt == 0) minOf(config.timeoutMs, 2000L) else 250L, 256)
+                            if (chunk.isNotEmpty()) manufacturerRx += chunk
+                            if (manufacturerRx.toString(Charsets.US_ASCII).contains("at+manufacturer=ok", ignoreCase = true)) break
+                        }
+                    } else {
+                        manufacturerRx = transport.read(minOf(config.timeoutMs, 2000L), 256)
+                    }
                     emit(ReadSessionEvent.FrameLogged(HexLogFrame(if (manufacturerRx.isEmpty()) "INFO" else "RX", Iec21.toHex(manufacturerRx), printable(manufacturerRx), if (manufacturerRx.isEmpty()) "Sin respuesta de confirmación a AT+manufacturer; se continúa con identificación" else "Respuesta a configuración de fabricante JN106")))
                 }
             }
