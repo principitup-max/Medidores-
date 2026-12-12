@@ -27,4 +27,10 @@ class StarProtocolTest {
         assertEquals(sum, frame[frame.size - 2].toInt() and 0xFF)
         assertTrue(frame.size > 20)
     }
+    @Test
+    fun acceptsCapturedTenDigitStarMeterAddress() {
+        val frame = StarProtocol.buildReadFrame("2401701557", "99.3.0")
+        assertEquals(listOf(0x57, 0x15, 0x70, 0x01, 0x24, 0x00), frame.slice(1..6).map { it.toInt() and 0xFF })
+    }
+
 }
