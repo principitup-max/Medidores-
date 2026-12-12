@@ -19,7 +19,8 @@ class ManufacturerCommandTest {
 
     @Test
     fun normalizesExcelBrandAliasesToDesktopManufacturerNames() {
-        assertEquals("at+manufacturer=WASION\r\n", ManufacturerCommand.build("WSE").toString(StandardCharsets.US_ASCII))
+        // En trafico_com.log el programa NBJN configura WASION con el alias weisheng___.
+        assertEquals("at+manufacturer=weisheng___\r\n", ManufacturerCommand.build("WSE").toString(StandardCharsets.US_ASCII))
         assertEquals("at+manufacturer=SUNRISE\r\n", ManufacturerCommand.build("SUN").toString(StandardCharsets.US_ASCII))
         assertEquals("at+manufacturer=SANXING\r\n", ManufacturerCommand.build("AUX").toString(StandardCharsets.US_ASCII))
         assertEquals("at+manufacturer=JNZN\r\n", ManufacturerCommand.build("JN").toString(StandardCharsets.US_ASCII))
