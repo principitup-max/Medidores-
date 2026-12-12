@@ -66,7 +66,7 @@ object SanxingProtocol {
     fun parseReadValue(bytes: ByteArray, expectedObjectCode: String = QUICK_ENERGY_OBJECT): ReadValue {
         val stx = bytes.indexOf(0x02.toByte())
         require(stx >= 0) { "Respuesta SANXING sin STX." }
-        val etx = bytes.indexOf(0x03.toByte(), stx + 1)
+        val etx = bytes.indexOfByte(0x03.toByte(), stx + 1)
         require(etx > stx && etx + 1 < bytes.size) { "Respuesta SANXING incompleta." }
         val body = bytes.copyOfRange(stx + 1, etx).toString(Charsets.US_ASCII)
         require(body.startsWith(expectedObjectCode)) { "SANXING respondió un objeto distinto al solicitado." }
