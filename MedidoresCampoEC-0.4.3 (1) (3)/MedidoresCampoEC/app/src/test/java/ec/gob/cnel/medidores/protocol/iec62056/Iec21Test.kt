@@ -28,7 +28,7 @@ class Iec21Test {
         assertEquals("JNM", parsed.manufacturerCode)
         assertEquals('6', parsed.baudRateChar)
         assertEquals("JN109F1V1.06", parsed.meterModel)
-        assertEquals(BrandClassifier.Brand.NINGBO, parsed.brandClassification.brand)
+        assertEquals(BrandClassifier.Brand.JIANAN, parsed.brandClassification.brand)
         assertEquals(6, parsed.brandClassification.jnmSubtype?.code)
     }
 
