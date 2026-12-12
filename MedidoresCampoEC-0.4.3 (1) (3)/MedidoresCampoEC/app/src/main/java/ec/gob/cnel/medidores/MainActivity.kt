@@ -15,6 +15,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,6 +32,8 @@ import ec.gob.cnel.medidores.data.MedidorEntity
 import ec.gob.cnel.medidores.domain.DownloadCsv
 import ec.gob.cnel.medidores.domain.DownloadRow
 import ec.gob.cnel.medidores.domain.GpsPoint
+import ec.gob.cnel.medidores.domain.HexLogFrame
+import ec.gob.cnel.medidores.domain.SerialPcapExporter
 import ec.gob.cnel.medidores.domain.LocationHelper
 import ec.gob.cnel.medidores.domain.MeterReadForegroundService
 import ec.gob.cnel.medidores.domain.ReadSessionEvent
@@ -44,6 +48,7 @@ import ec.gob.cnel.medidores.transport.UsbChipsetRegistry
 import ec.gob.cnel.medidores.transport.UsbSerialTransport
 import ec.gob.cnel.medidores.domain.MeterSessionManager
 import ec.gob.cnel.medidores.ui.screens.AntenasScreen
+import ec.gob.cnel.medidores.ui.screens.DiagnosticoScreen
 import ec.gob.cnel.medidores.ui.screens.RutaMedidoresScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +85,15 @@ fun MedidoresApp() {
     val scope = rememberCoroutineScope()
     val dao = remember { AppDatabase.getInstance(context).medidorDao() }
     var currentTab by remember { mutableIntStateOf(1) }
+    val hexFrames = remember { mutableStateListOf<HexLogFrame>() }
+    val pcapExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap"),
+    ) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(SerialPcapExporter.encode(hexFrames.toList())) }
+                ?: error("No se pudo abrir el archivo de destino")
+        }.onFailure { batchStatusText = "Error exportando PCAP: ${it.message}" }
+    }
     var serialConfig by remember { mutableStateOf(SerialConfig()) }
     var usbAdapters by remember { mutableStateOf(UsbChipsetRegistry.scanAdapters(context)) }
     var selectedUsb by remember { mutableStateOf<DetectedUsbAdapter?>(null) }
@@ -203,7 +217,8 @@ fun MedidoresApp() {
                                     } else failed = true
                                 }
                                 is ReadSessionEvent.Failed -> failed = true
-                                else -> Unit // No almacenar trazas de cada trama durante la ruta rápida.
+                                is ReadSessionEvent.FrameLogged -> hexFrames.add(0, event.frame)
+                                else -> Unit // No almacenar trazas de cada trama en la base de datos.
                             }
                         }
                         if (kwhValue.isBlank()) failed = true
@@ -267,6 +282,16 @@ fun MedidoresApp() {
                 NavigationBarItem(
                     selected = currentTab == 1, onClick = { currentTab = 1 },
                     icon = { Icon(Icons.Default.Place, "Ruta") }, label = { Text("Ruta") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
+                )
+                NavigationBarItem(
+                    selected = currentTab == 2, onClick = { currentTab = 2 },
+                    icon = { Icon(Icons.Default.Schedule, "Reloj") }, label = { Text("Reloj") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
+                )
+                NavigationBarItem(
+                    selected = currentTab == 3, onClick = { currentTab = 3 },
+                    icon = { Icon(Icons.Default.Terminal, "HEX") }, label = { Text("HEX") },
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
                 )
             }
@@ -334,7 +359,22 @@ fun MedidoresApp() {
                         }
                     },
                 )
+                2 -> ClockWritePlaceholder()
+                3 -> DiagnosticoScreen(
+                    frames = hexFrames,
+                    onClear = { hexFrames.clear() },
+                    onExportPcap = { pcapExportLauncher.launch("medidores_ec_serial_${System.currentTimeMillis()}.pcap") },
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun ClockWritePlaceholder() {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("RELOJ · ESCRITURA", style = MaterialTheme.typography.headlineSmall, color = Cyan)
+        Text("Esta sección queda reservada para configurar o escribir la hora y fecha del medidor. No ejecuta lecturas ni modificaciones por ahora.", color = Muted, style = MaterialTheme.typography.bodyLarge)
+        Text("El procedimiento de escritura lo definiremos y validaremos por separado antes de habilitarlo.", color = Muted)
     }
 }
