@@ -26,8 +26,8 @@ object BrandProfiles {
         Brand.JIANAN to BrandProfile(Brand.JIANAN, "1.8.0", needsModeAck = true, registerCount = BrandCatalog.NINGBO.size),
         Brand.SUNRISE to BrandProfile(Brand.SUNRISE, "1.8.0", needsModeAck = false, registerCount = BrandCatalog.SUNRISE.size),
         Brand.WASION to BrandProfile(Brand.WASION, "1.8.0", needsModeAck = true, registerCount = BrandCatalog.WASION.size),
-        // SANXING usa autenticación P0/P2 y lectura R3 propietaria; no debe pasar por el lector IEC genérico.
-        // Se habilitará su perfil cuando esté implementada la secuencia completa observada en NBJN AMR.
+        // SANXING usa autenticación propietaria P0/P2 y lectura rápida R1 sobre objeto COSEM.
+        Brand.SANXING to BrandProfile(Brand.SANXING, "1.8.0", needsModeAck = false, registerCount = 1),
         Brand.STAR to BrandProfile(Brand.STAR, "99.3.0", needsModeAck = false, registerCount = StarCatalog.STAR.size),
         Brand.STAR34 to BrandProfile(Brand.STAR34, "99.3.0", needsModeAck = false, registerCount = StarCatalog.STAR34.size),
     )
@@ -72,6 +72,7 @@ object BrandProfiles {
             Brand.NINGBO, Brand.JIANAN -> BrandCatalog.NINGBO
             Brand.SUNRISE -> BrandCatalog.SUNRISE
             Brand.WASION -> BrandCatalog.WASION
+            Brand.SANXING -> return requested.filter { it.obis == "1.8.0" }
             Brand.STAR, Brand.STAR34 -> return entriesForStar(brand, requested)
             else -> return emptyList()
         }
