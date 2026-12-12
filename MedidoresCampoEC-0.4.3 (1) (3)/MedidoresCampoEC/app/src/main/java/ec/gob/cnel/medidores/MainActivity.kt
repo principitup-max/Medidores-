@@ -191,11 +191,18 @@ fun MedidoresApp() {
                     // STAR entrega el registro equivalente de energía total como 99.3.0.
                     // La lectura se guarda bajo el OBIS funcional 1.8.0 para conservar
                     // compatibilidad con el listado y el exportador, sin perder decimales.
-                    val readEntries = if (expectedBrand == BrandClassifier.Brand.STAR ||
+                    // MeterSessionManager realiza la traducción STAR 1.8.0 -> 99.3.0.
+                    // Aquí solo calculamos el OBIS de respuesta esperado; no preconvertimos
+                    // la lista que recibe el gestor para evitar traducirla dos veces.
+                    val readEntries = listOf(quickEnergy)
+                    val requestedObis = if (
+                        expectedBrand == BrandClassifier.Brand.STAR ||
                         expectedBrand == BrandClassifier.Brand.STAR34
-                    ) BrandProfiles.entriesFor(expectedBrand, listOf(quickEnergy)) else listOf(quickEnergy)
-                    val requestedObis = readEntries.singleOrNull()?.obis
-                        ?: error("No hay equivalencia de energía total para ${expectedBrand.label}.")
+                    ) {
+                        BrandProfiles.entriesFor(expectedBrand, listOf(quickEnergy)).singleOrNull()?.obis
+                    } else {
+                        quickEnergy.obis
+                    } ?: error("No hay equivalencia de energía total para ${expectedBrand.label}.")
                     try {
                         MeterSessionManager(createTransport()).runIdentificationAndRead(
                             meter.numeroSerie,
