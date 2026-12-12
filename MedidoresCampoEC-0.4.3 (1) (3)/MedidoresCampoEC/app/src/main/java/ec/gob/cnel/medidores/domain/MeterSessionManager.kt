@@ -69,6 +69,7 @@ class MeterSessionManager(
             // whose read protocol has not been implemented and validated in this APK.
             if (expectedBrand != null &&
                 expectedBrand != BrandClassifier.Brand.UNKNOWN &&
+                expectedBrand != BrandClassifier.Brand.JIANAN &&
                 BrandProfiles.of(expectedBrand) == null
             ) {
                 throw IllegalStateException(
