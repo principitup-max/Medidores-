@@ -153,7 +153,7 @@ class MeterSessionManager(
             }
 
             val idFrames = mutableListOf<HexLogFrame>()
-            val identification = runCatching { identify(meterId, config) { idFrames.add(it) } }
+            val identification = runCatching { identify(meterId, config, expectedBrand) { idFrames.add(it) } }
             idFrames.forEach { emit(ReadSessionEvent.FrameLogged(it)) }
             val identified = identification.getOrThrow()
             val detectedBrand = identified.brandClassification.brand
@@ -352,10 +352,14 @@ class MeterSessionManager(
     private suspend fun identify(
         meterId: String,
         config: SerialConfig,
+        expectedBrand: BrandClassifier.Brand? = null,
         log: (HexLogFrame) -> Unit,
     ): Iec21.IdentificationResponse {
         val rx = sendAndRead(
-            tx = Iec21.buildIdentificationRequest(meterId),
+            tx = if (expectedBrand == BrandClassifier.Brand.SANXING) {
+                // La traza de escritorio AUX inicia con ?ID! (sin la barra IEC inicial).
+                "?${meterId.trim()}!\\r\\n".toByteArray(Charsets.US_ASCII)
+            } else Iec21.buildIdentificationRequest(meterId),
             label = "Identificación /?ID!",
             config = config,
             maxBytes = 256,
