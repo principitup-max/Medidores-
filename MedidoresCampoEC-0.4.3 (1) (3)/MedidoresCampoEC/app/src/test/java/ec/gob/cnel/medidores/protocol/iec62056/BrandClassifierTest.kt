@@ -33,6 +33,14 @@ class BrandClassifierTest {
     }
 
     @Test
+    fun `identifica JN109 JNZN sin reclasificar JNM generico`() {
+        val jn109 = BrandClassifier.classifyLine("/JNM6 JN109CV1.04")
+        assertEquals(BrandClassifier.Brand.JIANAN, jn109.brand)
+        assertEquals(BrandClassifier.Brand.JIANAN, BrandClassifier.fromReference("JNZN"))
+        assertEquals(BrandClassifier.Brand.NINGBO, BrandClassifier.classifyLine("/JNM6 NINGBO109").brand)
+    }
+
+    @Test
     fun `reconoce STAR y STAR34 declarados en Excel`() {
         assertEquals(BrandClassifier.Brand.STAR, BrandClassifier.fromReference("STAR"))
         assertEquals(BrandClassifier.Brand.STAR34, BrandClassifier.fromReference("STAR34"))
