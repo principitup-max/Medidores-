@@ -278,7 +278,7 @@ class MeterSessionManager(
 
         transport.open(config)
         try {
-            val identified = identify(meterId, config, log)
+            val identified = identify(meterId, config, log = log)
 
             // Trama ACK de modo C tras identificar (XLE y NINGBO), igual que en lectura.
             if (BrandProfiles.of(identified.brandClassification.brand)?.needsModeAck == true) {
@@ -358,7 +358,7 @@ class MeterSessionManager(
         val rx = sendAndRead(
             tx = if (expectedBrand == BrandClassifier.Brand.SANXING) {
                 // La traza de escritorio AUX inicia con ?ID! (sin la barra IEC inicial).
-                "?${meterId.trim()}!\\r\\n".toByteArray(Charsets.US_ASCII)
+                "?${meterId.trim()}!\r\n".toByteArray(Charsets.US_ASCII)
             } else Iec21.buildIdentificationRequest(meterId),
             label = "Identificación /?ID!",
             config = config,
