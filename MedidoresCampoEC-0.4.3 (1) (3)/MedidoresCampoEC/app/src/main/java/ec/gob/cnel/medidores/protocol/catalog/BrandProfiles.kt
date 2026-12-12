@@ -25,7 +25,7 @@ object BrandProfiles {
         // Comparte la secuencia IEC/JNM y el registro 1.8.0 con NINGBO; queda pendiente confirmar físicamente el OBIS en cada firmware.
         Brand.JIANAN to BrandProfile(Brand.JIANAN, "1.8.0", needsModeAck = true, registerCount = BrandCatalog.NINGBO.size),
         Brand.SUNRISE to BrandProfile(Brand.SUNRISE, "1.8.0", needsModeAck = false, registerCount = BrandCatalog.SUNRISE.size),
-        Brand.WASION to BrandProfile(Brand.WASION, "1.8.0", needsModeAck = false, registerCount = BrandCatalog.WASION.size),
+        Brand.WASION to BrandProfile(Brand.WASION, "1.8.0", needsModeAck = true, registerCount = BrandCatalog.WASION.size),
         Brand.STAR to BrandProfile(Brand.STAR, "99.3.0", needsModeAck = false, registerCount = StarCatalog.STAR.size),
         Brand.STAR34 to BrandProfile(Brand.STAR34, "99.3.0", needsModeAck = false, registerCount = StarCatalog.STAR34.size),
     )
