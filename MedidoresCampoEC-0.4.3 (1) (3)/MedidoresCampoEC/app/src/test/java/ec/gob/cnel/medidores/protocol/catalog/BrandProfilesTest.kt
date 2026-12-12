@@ -31,8 +31,9 @@ class BrandProfilesTest {
     }
 
     @Test
-    fun `marcas sin traza no tienen perfil`() {
-        assertNull(BrandProfiles.of(Brand.SANXING))
+    fun `SANXING tiene perfil aislado de lectura rapida`() {
+        assertEquals("1.8.0", BrandProfiles.of(Brand.SANXING)?.totalKwhObis)
+        assertEquals(listOf("1.8.0"), BrandProfiles.entriesFor(Brand.SANXING, ObisCatalog.quickReadSelection).map { it.obis })
         assertNull(BrandProfiles.of(Brand.UNKNOWN))
     }
 
