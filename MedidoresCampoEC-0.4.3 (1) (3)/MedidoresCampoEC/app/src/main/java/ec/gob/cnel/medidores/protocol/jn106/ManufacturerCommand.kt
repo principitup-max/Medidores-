@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets
  */
 object ManufacturerCommand {
     private val supported = setOf(
-        "NINGBO", "XILE", "SUNRISE", "WASION", "WASION34", "STAR", "STAR34", "SANXING", "TRJ", "JIANAN",
+        "NINGBO", "XILE", "SUNRISE", "WASION", "WASION34", "STAR", "STAR34", "SANXING", "TRJ", "JNZN",
     )
 
     fun build(brandReference: String): ByteArray {
@@ -37,7 +37,7 @@ object ManufacturerCommand {
                 BrandClassifier.Brand.STAR -> "STAR"
                 BrandClassifier.Brand.STAR34 -> "STAR34"
                 BrandClassifier.Brand.SANXING -> "SANXING"
-                BrandClassifier.Brand.JIANAN -> "JIANAN"
+                BrandClassifier.Brand.JIANAN -> "JNZN"
                 BrandClassifier.Brand.TRJ -> "TRJ"
                 else -> null
             }
@@ -55,7 +55,7 @@ object ManufacturerCommand {
             "WSE" -> "WASION"
             "SUN" -> "SUNRISE"
             "AUX" -> "SANXING"
-            "JN" -> "JIANAN"
+            "JN", "JIANAN" -> "JNZN"
             else -> key
         }
     }
