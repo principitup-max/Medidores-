@@ -197,13 +197,24 @@ object RouteFileParser {
 
         fun column(vararg aliases: String): Int {
             val normalized = aliases.map(::normalizeHeader)
+            // Primero exigir coincidencia exacta. Evita que el alias corto "id"
+            // seleccione por error columnas como "unidad", "cantidad" o "identificador".
+            val exact = headers.indexOfFirst { it in normalized }
+            if (exact >= 0) return exact
+
+            // Solo permitir coincidencias parciales con nombres descriptivos.
+            // Los alias cortos (id, num, lat, lon) nunca deben buscarse por substring.
             return headers.indexOfFirst { header ->
-                normalized.any { alias -> header == alias || header.contains(alias) }
+                normalized.any { alias ->
+                    alias.length >= 4 && (header.startsWith(alias) || header.endsWith(alias))
+                }
             }
         }
 
         val idIdx = if (hasHeader) column(
-            "numeromedidor", "nummedidor", "medidor", "numeroserie", "serie", "serial", "meterid", "idmedidor", "numero", "num", "id"
+            "numeromedidor", "nomedidor", "nummedidor", "medidor", "medidornumero",
+            "numeroserie", "numerodeserie", "serie", "serial", "serialnumber",
+            "meterid", "idmedidor", "numero", "num", "id"
         ) else 0
         require(idIdx >= 0) { "No se encontró la columna del número de medidor." }
 
@@ -215,8 +226,17 @@ object RouteFileParser {
 
         val dataRows = if (hasHeader) rows.drop(1) else rows
         return dataRows.mapNotNull { cols ->
-            val rawId = cols.getOrNull(idIdx)?.trim()?.replace(Regex("[^a-zA-Z0-9]"), "") ?: ""
-            if (rawId.isEmpty()) return@mapNotNull null
+            val cellId = cols.getOrNull(idIdx)?.trim().orEmpty()
+            // Excel puede entregar números largos en notación científica o con ".0".
+            val plainId = runCatching {
+                if (cellId.contains('e', ignoreCase = true) || cellId.endsWith(".0")) {
+                    java.math.BigDecimal(cellId.replace(",", ".")).stripTrailingZeros().toPlainString()
+                } else cellId
+            }.getOrDefault(cellId)
+            val rawId = plainId
+                .replace(Regex("[^a-zA-Z0-9]"), "")
+                .trim()
+            if (rawId.isEmpty() || rawId.all { !it.isLetterOrDigit() }) return@mapNotNull null
             val rawBrand = cols.getOrNull(brandIdx).orEmpty().ifBlank { "AUTO" }
             val lat = cols.getOrNull(latIdx)?.replace(',', '.')?.toDoubleOrNull()
             val lon = cols.getOrNull(lonIdx)?.replace(',', '.')?.toDoubleOrNull()
