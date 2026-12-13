@@ -399,7 +399,10 @@ fun MedidoresApp() {
                     },
                     onDeleteDay = { day ->
                         scope.launch {
-                            withContext(Dispatchers.IO) { dao.borrarJornada(day) }
+                            withContext(Dispatchers.IO) {
+                                dao.resetEstadoMedidoresJornada(day)
+                                dao.borrarJornada(day)
+                            }
                             exportedDays = exportedDays - day
                             batchStatusText = "Jornada $day borrada del teléfono. El catastro sigue intacto."
                         }
