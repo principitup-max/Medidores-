@@ -110,8 +110,8 @@ interface MedidorDao {
     @Query("SELECT * FROM medidores ORDER BY numeroSerie ASC")
     fun observeMedidores(): Flow<List<MedidorEntity>>
 
-    @Query("SELECT DISTINCT mru FROM medidores WHERE TRIM(mru) <> '' ORDER BY mru ASC")
-    fun observeMrus(): Flow<List<String>>
+    @Query("SELECT mru, AVG(latitud) AS latitud, AVG(longitud) AS longitud, COUNT(*) AS cantidad, SUM(CASE WHEN latitud IS NULL OR longitud IS NULL THEN 1 ELSE 0 END) AS sinCoordenadas FROM medidores WHERE TRIM(mru) <> '' GROUP BY mru ORDER BY mru ASC")
+    fun observeMruResumenes(): Flow<List<MruResumen>>
 
     @Query("SELECT * FROM medidores WHERE mru = :mru ORDER BY numeroSerie ASC")
     fun observeMedidoresPorMru(mru: String): Flow<List<MedidorEntity>>
