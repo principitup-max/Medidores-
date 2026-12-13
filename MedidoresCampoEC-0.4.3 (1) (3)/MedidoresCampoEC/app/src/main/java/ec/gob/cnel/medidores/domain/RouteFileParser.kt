@@ -50,6 +50,8 @@ object RouteFileParser {
     ): Int {
         val reader = BufferedReader(InputStreamReader(input, Charsets.UTF_8))
         var header: List<String>? = null
+        var headerSearchDone = false
+        val pendingHeaderRows = mutableListOf<List<String>>()
         val batch = ArrayList<List<String>>(batchSize)
         var total = 0
         fun flush() {
@@ -66,15 +68,26 @@ object RouteFileParser {
             if (line.isNotBlank()) {
                 val sep = if (line.contains(';')) ';' else ','
                 val row = line.split(sep).map { it.trim().trim('"') }
-                if (header == null) {
+                if (header == null && !headerSearchDone) {
                     val normalized = row.map(::normalizeHeader)
                     val hasHeader = normalized.any { it.contains("medidor") || it.contains("serie") ||
                         it.contains("numero") || it == "mru" || it.contains("cuenta") }
-                    if (hasHeader) header = row else batch.add(row)
+                    if (hasHeader) {
+                        header = row
+                        pendingHeaderRows.clear()
+                    } else {
+                        pendingHeaderRows.add(row)
+                        if (pendingHeaderRows.size >= 30) {
+                            batch.addAll(pendingHeaderRows)
+                            pendingHeaderRows.clear()
+                            headerSearchDone = true
+                        }
+                    }
                 } else batch.add(row)
                 if (batch.size >= batchSize) flush()
             }
         }
+        if (pendingHeaderRows.isNotEmpty()) batch.addAll(pendingHeaderRows)
         flush()
         return total
     }
@@ -140,6 +153,8 @@ object RouteFileParser {
         var inValue = false
         var cellValue = ""
         var header: List<String>? = null
+        var headerSearchDone = false
+        val pendingHeaderRows = mutableListOf<List<String>>()
         val batch = ArrayList<List<String>>(batchSize)
         var total = 0
         fun flush() {
@@ -178,11 +193,21 @@ object RouteFileParser {
                         currentRow[currentColIndex] = resolved
                     }
                     "row" -> if (currentRow.any { it.isNotBlank() }) {
-                        if (header == null) {
+                        if (header == null && !headerSearchDone) {
                             val normalized = currentRow.map(::normalizeHeader)
                             val hasHeader = normalized.any { it.contains("medidor") || it.contains("serie") ||
                                 it.contains("numero") || it == "mru" || it.contains("cuenta") }
-                            if (hasHeader) header = currentRow.toList() else batch.add(currentRow.toList())
+                            if (hasHeader) {
+                                header = currentRow.toList()
+                                pendingHeaderRows.clear()
+                            } else {
+                                pendingHeaderRows.add(currentRow.toList())
+                                if (pendingHeaderRows.size >= 30) {
+                                    batch.addAll(pendingHeaderRows)
+                                    pendingHeaderRows.clear()
+                                    headerSearchDone = true
+                                }
+                            }
                         } else batch.add(currentRow.toList())
                         if (batch.size >= batchSize) flush()
                     }
@@ -190,6 +215,7 @@ object RouteFileParser {
             }
             event = parser.next()
         }
+        if (pendingHeaderRows.isNotEmpty()) batch.addAll(pendingHeaderRows)
         flush()
         return total
     }
