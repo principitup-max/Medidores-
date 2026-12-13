@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
@@ -26,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import ec.gob.cnel.medidores.data.MedidorEntity
+import ec.gob.cnel.medidores.data.JornadaResumen
 import ec.gob.cnel.medidores.domain.GpsPoint
 import ec.gob.cnel.medidores.domain.RouteFileParser
 import kotlin.math.roundToInt
@@ -50,11 +53,30 @@ fun RutaMedidoresScreen(
     onReadRadiusBatch: (List<MedidorEntity>) -> Unit,
     onCancelBatch: () -> Unit,
     onExportDownload: () -> Unit = {},
+    jornadas: List<JornadaResumen> = emptyList(),
+    exportedDays: Set<String> = emptySet(),
+    onExportDay: (String) -> Unit = {},
+    onDeleteDay: (String) -> Unit = {},
 ) {
     var manualNumero by remember { mutableStateOf("") }
     var manualMarca by remember { mutableStateOf("AUTO") }
     var manualLat by remember { mutableStateOf("") }
     var manualLon by remember { mutableStateOf("") }
+    var deleteCandidate by remember { mutableStateOf<String?>(null) }
+
+    deleteCandidate?.let { day ->
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title = { Text("Borrar jornada $day") },
+            text = { Text("Se eliminarán del teléfono las lecturas de todas las MRU de ese día. El catastro y las demás jornadas permanecerán intactos. Asegúrate de haber guardado el CSV.") },
+            confirmButton = {
+                TextButton(onClick = { onDeleteDay(day); deleteCandidate = null }) { Text("Borrar lecturas") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) { Text("Cancelar") }
+            },
+        )
+    }
 
     val brandChoices = listOf("AUTO", "NINGBO", "XLE", "SUNRISE", "WASION", "SANXING", "JIANAN", "STAR", "STAR34")
 
@@ -172,6 +194,32 @@ fun RutaMedidoresScreen(
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = FontFamily.Monospace,
                         )
+                    }
+                }
+            }
+        }
+
+        item {
+            Text("Jornadas diarias · todas las MRU del día", style = MaterialTheme.typography.titleMedium)
+            Text("Las lecturas se agrupan por fecha, aunque recorras varias porciones o MRU.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(jornadas, key = { it.fecha }) { jornada ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(jornada.fecha, style = MaterialTheme.typography.titleMedium)
+                    Text("${jornada.cantidad} lecturas guardadas · todas las MRU", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { onExportDay(jornada.fecha) }, enabled = !isBatchRunning, modifier = Modifier.weight(1f)) {
+                            Text("Exportar día")
+                        }
+                        OutlinedButton(
+                            onClick = { deleteCandidate = jornada.fecha },
+                            enabled = !isBatchRunning && exportedDays.contains(jornada.fecha),
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Borrar del teléfono") }
+                    }
+                    if (exportedDays.contains(jornada.fecha)) {
+                        Text("CSV guardado en esta sesión. Ya puedes borrar las lecturas si verificaste el archivo.", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

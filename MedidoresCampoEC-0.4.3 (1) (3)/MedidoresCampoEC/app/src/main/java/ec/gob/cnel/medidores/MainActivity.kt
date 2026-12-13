@@ -31,6 +31,8 @@ import ec.gob.cnel.medidores.data.LecturaEntity
 import ec.gob.cnel.medidores.data.MedidorEntity
 import ec.gob.cnel.medidores.domain.DownloadCsv
 import ec.gob.cnel.medidores.domain.DownloadRow
+import ec.gob.cnel.medidores.domain.JornadaCsv
+import ec.gob.cnel.medidores.domain.JornadaCsvRow
 import ec.gob.cnel.medidores.domain.GpsPoint
 import ec.gob.cnel.medidores.domain.HexLogFrame
 import ec.gob.cnel.medidores.domain.SerialPcapExporter
@@ -56,6 +58,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val Navy = Color(0xFF071522)
 private val Panel = Color(0xFF102638)
@@ -103,6 +108,29 @@ fun MedidoresApp() {
         }.onFailure { batchStatusText = "Error exportando PCAP: ${it.message}" }
     }
     var activeJob by remember { mutableStateOf<Job?>(null) }
+    var pendingExportDay by remember { mutableStateOf<String?>(null) }
+    var exportedDays by remember { mutableStateOf(setOf<String>()) }
+    val jornadas by dao.observeJornadas().collectAsState(initial = emptyList())
+    val jornadaExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        val day = pendingExportDay
+        if (uri != null && day != null) scope.launch {
+            runCatching {
+                val rows = withContext(Dispatchers.IO) { dao.lecturasParaExportar(day) }
+                val csv = JornadaCsv.build(rows.map {
+                    JornadaCsvRow(it.fecha, it.cuenta, it.mru, it.medidorSerie, it.marca, it.valor, it.timestampMs)
+                })
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(csv) }
+                        ?: error("No se pudo guardar el archivo")
+                }
+                exportedDays = exportedDays + day
+                batchStatusText = "Jornada $day exportada: ${rows.size} lecturas de todas las MRU."
+            }.onFailure { batchStatusText = "Error exportando jornada: ${it.message}" }
+        }
+        pendingExportDay = null
+    }
     val routeMeters by dao.observeMedidores().collectAsState(initial = emptyList())
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -233,6 +261,7 @@ fun MedidoresApp() {
                                                 valor = kwhValue,
                                                 bccValido = true,
                                                 timestampMs = System.currentTimeMillis(),
+                                                jornadaFecha = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
                                             ),
                                         )
                                     } else if (event.entry.obis == requestedObis) failed = true
@@ -362,6 +391,19 @@ fun MedidoresApp() {
                     onReadSingleMeter = { startBatchRouteRead(listOf(it)) },
                     onReadRadiusBatch = { startBatchRouteRead(it) },
                     onCancelBatch = { activeJob?.cancel() },
+                    jornadas = jornadas,
+                    exportedDays = exportedDays,
+                    onExportDay = { day ->
+                        pendingExportDay = day
+                        jornadaExportLauncher.launch("lecturas_jornada_$day.csv")
+                    },
+                    onDeleteDay = { day ->
+                        scope.launch {
+                            withContext(Dispatchers.IO) { dao.borrarJornada(day) }
+                            exportedDays = exportedDays - day
+                            batchStatusText = "Jornada $day borrada del teléfono. El catastro sigue intacto."
+                        }
+                    },
                     onExportDownload = {
                         scope.launch {
                             val latest = withContext(Dispatchers.IO) { dao.kwhTotalesRecientes() }

@@ -50,6 +50,7 @@ data class LecturaEntity(
     val valor: String,
     val bccValido: Boolean,
     val timestampMs: Long,
+    val jornadaFecha: String = "",
 )
 
 /**
@@ -78,6 +79,18 @@ data class BitacoraEntity(
     val timestampMs: Long,
 )
 
+data class JornadaResumen(val fecha: String, val cantidad: Int)
+
+data class JornadaExportRow(
+    val fecha: String,
+    val cuenta: String,
+    val mru: String,
+    val medidorSerie: String,
+    val marca: String,
+    val valor: String,
+    val timestampMs: Long,
+)
+
 @Dao
 interface MedidorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -94,6 +107,15 @@ interface MedidorDao {
 
     @Query("SELECT * FROM lecturas ORDER BY timestampMs DESC")
     fun observeLecturas(): Flow<List<LecturaEntity>>
+
+    @Query("SELECT jornadaFecha AS fecha, COUNT(*) AS cantidad FROM lecturas WHERE jornadaFecha <> '' GROUP BY jornadaFecha ORDER BY jornadaFecha DESC")
+    fun observeJornadas(): Flow<List<JornadaResumen>>
+
+    @Query("SELECT l.jornadaFecha AS fecha, COALESCE(m.cuenta, '') AS cuenta, COALESCE(m.mru, '') AS mru, l.medidorSerie AS medidorSerie, COALESCE(m.marcaDetectada, m.marcaReferencia, '') AS marca, l.valor AS valor, l.timestampMs AS timestampMs FROM lecturas l LEFT JOIN medidores m ON m.numeroSerie = l.medidorSerie WHERE l.jornadaFecha = :fecha AND l.obis = '1.8.0' ORDER BY l.timestampMs ASC")
+    suspend fun lecturasParaExportar(fecha: String): List<JornadaExportRow>
+
+    @Query("DELETE FROM lecturas WHERE jornadaFecha = :fecha")
+    suspend fun borrarJornada(fecha: String)
 
     @Insert
     suspend fun insertEscritura(escritura: EscrituraEntity)
@@ -125,7 +147,7 @@ interface MedidorDao {
         EscrituraEntity::class,
         BitacoraEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -137,6 +159,11 @@ abstract class AppDatabase : RoomDatabase() {
 
         /** Migraciones explícitas. Cada cambio de esquema agrega una aquí. Nunca se borra la base en silencio. */
         private val MIGRATIONS: Array<Migration> = arrayOf(
+            object : Migration(3, 4) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE lecturas ADD COLUMN jornadaFecha TEXT NOT NULL DEFAULT ''")
+                }
+            },
             object : Migration(2, 3) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE medidores ADD COLUMN cuenta TEXT NOT NULL DEFAULT ''")
