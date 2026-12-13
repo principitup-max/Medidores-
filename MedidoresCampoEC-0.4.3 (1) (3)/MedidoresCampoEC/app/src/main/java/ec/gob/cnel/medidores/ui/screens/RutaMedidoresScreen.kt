@@ -417,8 +417,23 @@ fun RutaMedidoresScreen(
                             style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
+                            text = m.nombreCliente.ifBlank { "Nombre no disponible" },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
                             text = "Cuenta: ${m.cuenta.ifBlank { "—" }} · MRU: ${m.mru.ifBlank { "—" }}",
                             style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (m.direccionServicio.isNotBlank()) {
+                            Text(
+                                text = "Dirección: ${m.direccionServicio}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Text(
+                            text = "GPS: ${"%.6f".format(m.latitud)} , ${"%.6f".format(m.longitud)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
                         )
                         Text(
                             text = "Ref: ${m.marcaReferencia} · Detectada: ${m.marcaDetectada.ifEmpty { "—" }} · ${m.estadoLectura}",
