@@ -389,7 +389,7 @@ fun MedidoresApp() {
                         scope.launch {
                             dao.upsertMedidor(
                                 MedidorEntity(
-                                    numeroSerie = numero, marcaReferencia = marca,
+                                    numeroSerie = numero, marcaReferencia = marca, mru = selectedMru,
                                     latitud = lat, longitud = lon, estadoLectura = "PENDIENTE",
                                 ),
                             )
