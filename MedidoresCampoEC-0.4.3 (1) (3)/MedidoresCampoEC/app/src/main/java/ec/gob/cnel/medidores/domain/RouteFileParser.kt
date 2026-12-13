@@ -11,6 +11,7 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.util.zip.ZipInputStream
 import kotlin.math.atan2
+import kotlin.math.pow
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -422,6 +423,11 @@ object RouteFileParser {
         val mruIdx = if (hasHeader) column("mru", "unidadlectura", "rutalectura", "ruta", "porcion") else -1
         val latIdx = if (hasHeader) column("latitud", "latitude", "lat") else 2
         val lonIdx = if (hasHeader) column("longitud", "longitude", "lon", "lng") else 3
+        // El catastro CNEL utiliza coordenadas proyectadas UTM, no Latitud/Longitud.
+        // En Esmeraldas corresponden a la zona 17; el norte suele venir con falso norte
+        // de 10.000.000 m, que se elimina en la conversión.
+        val utmXIdx = if (hasHeader) column("coordutmx", "utmx", "xutm", "easting") else -1
+        val utmYIdx = if (hasHeader) column("coordutmy", "utmy", "yutm", "northing") else -1
 
         val dataRows = if (hasHeader) rows.drop(1) else rows
         return dataRows.mapNotNull { cols ->
@@ -437,8 +443,17 @@ object RouteFileParser {
                 .trim()
             if (rawId.isEmpty() || rawId.all { !it.isLetterOrDigit() }) return@mapNotNull null
             val rawBrand = cols.getOrNull(brandIdx).orEmpty().ifBlank { "AUTO" }
-            val lat = cols.getOrNull(latIdx)?.replace(',', '.')?.toDoubleOrNull()
-            val lon = cols.getOrNull(lonIdx)?.replace(',', '.')?.toDoubleOrNull()
+            val directLat = cols.getOrNull(latIdx)?.replace(',', '.')?.toDoubleOrNull()
+            val directLon = cols.getOrNull(lonIdx)?.replace(',', '.')?.toDoubleOrNull()
+            val directValid = directLat != null && directLon != null &&
+                directLat in -90.0..90.0 && directLon in -180.0..180.0
+            val utmX = cols.getOrNull(utmXIdx)?.replace(',', '.')?.toDoubleOrNull()
+            val utmY = cols.getOrNull(utmYIdx)?.replace(',', '.')?.toDoubleOrNull()
+            val converted = if (!directValid && utmX != null && utmY != null) {
+                utmToLatLon(utmX, utmY, zone = 17)
+            } else null
+            val lat = if (directValid) directLat else converted?.first
+            val lon = if (directValid) directLon else converted?.second
             MedidorEntity(
                 numeroSerie = rawId,
                 marcaReferencia = normalizeBrand(rawBrand),
@@ -449,6 +464,59 @@ object RouteFileParser {
                 estadoLectura = "PENDIENTE",
             )
         }
+    }
+
+    /**
+     * Convierte UTM WGS84 zona 17 a coordenadas geográficas.
+     * El catastro recibido almacena Y con falso norte (10.000.000 m);
+     * al restarlo, los puntos de Esmeraldas quedan en su latitud real.
+     */
+    private fun utmToLatLon(easting: Double, northingInput: Double, zone: Int): Pair<Double, Double>? {
+        if (easting !in 100000.0..900000.0 || northingInput !in 0.0..11000000.0) return null
+        val a = 6378137.0
+        val eccSquared = 0.00669438
+        val k0 = 0.9996
+        val x = easting - 500000.0
+        val y = if (northingInput > 9000000.0) northingInput - 10000000.0 else northingInput
+        val eccPrimeSquared = eccSquared / (1.0 - eccSquared)
+        val m = y / k0
+        val mu = m / (a * (1.0 - eccSquared / 4.0 - 3.0 * eccSquared * eccSquared / 64.0 -
+            5.0 * eccSquared * eccSquared * eccSquared / 256.0))
+        val e1 = (1.0 - kotlin.math.sqrt(1.0 - eccSquared)) /
+            (1.0 + kotlin.math.sqrt(1.0 - eccSquared))
+        val j1 = 3.0 * e1 / 2.0 - 27.0 * e1.pow(3) / 32.0
+        val j2 = 21.0 * e1.pow(2) / 16.0 - 55.0 * e1.pow(4) / 32.0
+        val j3 = 151.0 * e1.pow(3) / 96.0
+        val j4 = 1097.0 * e1.pow(4) / 512.0
+        val fp = mu + j1 * sin(2.0 * mu) + j2 * sin(4.0 * mu) +
+            j3 * sin(6.0 * mu) + j4 * sin(8.0 * mu)
+        val sinFp = sin(fp)
+        val cosFp = cos(fp)
+        val tanFp = kotlin.math.tan(fp)
+        val c1 = eccPrimeSquared * cosFp * cosFp
+        val t1 = tanFp * tanFp
+        val n1 = a / kotlin.math.sqrt(1.0 - eccSquared * sinFp * sinFp)
+        val r1 = a * (1.0 - eccSquared) /
+            (1.0 - eccSquared * sinFp * sinFp).pow(1.5)
+        val d = x / (n1 * k0)
+        val q1 = n1 * tanFp / r1
+        val q2 = d * d / 2.0
+        val q3 = (5.0 + 3.0 * t1 + 10.0 * c1 - 4.0 * c1 * c1 -
+            9.0 * eccPrimeSquared) * d.pow(4) / 24.0
+        val q4 = (61.0 + 90.0 * t1 + 298.0 * c1 + 45.0 * t1 * t1 -
+            252.0 * eccPrimeSquared - 3.0 * c1 * c1) * d.pow(6) / 720.0
+        val lat = fp - q1 * (q2 - q3 + q4)
+        val q5 = d
+        val q6 = (1.0 + 2.0 * t1 + c1) * d.pow(3) / 6.0
+        val q7 = (5.0 - 2.0 * c1 + 28.0 * t1 - 3.0 * c1 * c1 +
+            8.0 * eccPrimeSquared + 24.0 * t1 * t1) * d.pow(5) / 120.0
+        val lon0 = Math.toRadians((zone - 1) * 6 - 180 + 3)
+        val lon = lon0 + (q5 - q6 + q7) / cosFp
+        val latitude = Math.toDegrees(lat)
+        val longitude = Math.toDegrees(lon)
+        return if (latitude in -5.0..5.0 && longitude in -85.0..-70.0) {
+            latitude to longitude
+        } else null
     }
 
     /**
