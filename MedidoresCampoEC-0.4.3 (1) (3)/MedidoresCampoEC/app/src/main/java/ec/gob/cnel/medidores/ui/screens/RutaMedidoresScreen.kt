@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import ec.gob.cnel.medidores.data.MedidorEntity
 import ec.gob.cnel.medidores.data.JornadaResumen
+import ec.gob.cnel.medidores.data.MruResumen
 import ec.gob.cnel.medidores.domain.GpsPoint
 import ec.gob.cnel.medidores.domain.RouteFileParser
 import kotlin.math.roundToInt
@@ -43,7 +44,7 @@ data class MeterRouteRow(
 @Composable
 fun RutaMedidoresScreen(
     meters: List<MedidorEntity>,
-    availableMrus: List<String>,
+    mruSummaries: List<MruResumen>,
     selectedMru: String,
     onSelectMru: (String) -> Unit,
     operatorGps: GpsPoint?,
@@ -86,27 +87,44 @@ fun RutaMedidoresScreen(
 
     val brandChoices = listOf("AUTO", "NINGBO", "XLE", "SUNRISE", "WASION", "SANXING", "JIANAN", "STAR", "STAR34")
 
+    val missingCoordsCount = meters.count { meter ->
+        meter.latitud == null || meter.longitud == null ||
+            meter.latitud !in -90.0..90.0 || meter.longitud !in -180.0..180.0 ||
+            (meter.latitud == 0.0 && meter.longitud == 0.0)
+    }
+
     val sortedRows: List<MeterRouteRow> = remember(meters, operatorGps) {
-        meters.map { m ->
-            val dist = if (operatorGps != null && m.latitud != null && m.longitud != null) {
-                RouteFileParser.distanceMeters(
-                    operatorGps.latitude,
-                    operatorGps.longitude,
-                    m.latitud,
-                    m.longitud,
-                )
-            } else {
-                null
+        meters.mapNotNull { m ->
+            val lat = m.latitud
+            val lon = m.longitud
+            if (lat == null || lon == null || lat !in -90.0..90.0 ||
+                lon !in -180.0..180.0 || (lat == 0.0 && lon == 0.0)
+            ) return@mapNotNull null
+            val dist = operatorGps?.let {
+                RouteFileParser.distanceMeters(it.latitude, it.longitude, lat, lon)
             }
             MeterRouteRow(m, dist)
         }.sortedWith(compareBy<MeterRouteRow> { it.distanceMeters ?: Double.MAX_VALUE }.thenBy { it.meter.numeroSerie })
     }
 
+    val rankedMrus = remember(mruSummaries, operatorGps) {
+        mruSummaries.map { summary ->
+            val distance = if (operatorGps != null && summary.latitud != null && summary.longitud != null) {
+                RouteFileParser.distanceMeters(
+                    operatorGps.latitude, operatorGps.longitude,
+                    summary.latitud, summary.longitud,
+                )
+            } else null
+            summary to distance
+        }.sortedWith(compareBy<Pair<MruResumen, Double?>> { it.second ?: Double.MAX_VALUE }.thenBy { it.first.mru })
+    }
+    val nearestMru = rankedMrus.firstOrNull { it.second != null }
+
     val targetsInRadius = remember(sortedRows, radiusMeters) {
         sortedRows
             .filter { row ->
                 row.meter.estadoLectura != "LEIDO" &&
-                    (row.distanceMeters == null || row.distanceMeters <= radiusMeters.toDouble())
+                    row.distanceMeters != null && row.distanceMeters <= radiusMeters.toDouble()
             }
             .map { it.meter }
     }
@@ -119,37 +137,45 @@ fun RutaMedidoresScreen(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Selecciona la MRU de trabajo", style = MaterialTheme.typography.titleMedium)
+                Text("MRU de trabajo", style = MaterialTheme.typography.titleMedium)
                 androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = selectedMru.ifBlank { "Seleccionar MRU" },
-                        onValueChange = {},
-                        readOnly = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("MRU") },
-                    )
-                    androidx.compose.material3.TextButton(
+                    Button(
                         onClick = { mruMenuExpanded = true },
-                        modifier = Modifier.align(androidx.compose.ui.Alignment.CenterEnd),
-                    ) { Text("Elegir") }
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (selectedMru.isBlank()) "Elegir MRU" else "MRU $selectedMru  ▾")
+                    }
                     DropdownMenu(
                         expanded = mruMenuExpanded,
                         onDismissRequest = { mruMenuExpanded = false },
                     ) {
-                        availableMrus.forEach { mru ->
+                        rankedMrus.forEach { (summary, distance) ->
                             DropdownMenuItem(
-                                text = { Text(mru) },
-                                onClick = { onSelectMru(mru); mruMenuExpanded = false },
+                                text = {
+                                    val distanceLabel = distance?.let { " · ${it.roundToInt()} m" } ?: " · GPS pendiente"
+                                    Text("${summary.mru}$distanceLabel · ${summary.cantidad} medidores")
+                                },
+                                onClick = { onSelectMru(summary.mru); mruMenuExpanded = false },
                             )
                         }
                     }
                 }
-                Text(
-                    if (selectedMru.isBlank()) "Selecciona una MRU para cargar únicamente sus medidores."
-                    else "MRU $selectedMru · ${meters.size} medidores cargados",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (nearestMru != null) {
+                    Text(
+                        "MRU más cercana por ubicación promedio: ${nearestMru.first.mru} · ${nearestMru.second!!.roundToInt()} m",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (selectedMru.isBlank()) {
+                    Text("Elige una MRU; se muestran únicamente sus medidores con coordenadas.")
+                } else {
+                    Text(
+                        "MRU $selectedMru · ${sortedRows.size} con coordenadas · $missingCoordsCount sin coordenadas (ocultos)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 
@@ -360,7 +386,19 @@ fun RutaMedidoresScreen(
             }
         }
 
-        // Lista ordenada por cercanía
+        if (selectedMru.isNotBlank() && sortedRows.isEmpty()) {
+            item {
+                Text(
+                    if (missingCoordsCount > 0) {
+                        "Esta MRU tiene $missingCoordsCount medidores sin coordenadas válidas. No se muestran ni se incluyen en lectura por radio."
+                    } else "Esta MRU no tiene medidores registrados.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // Lista ordenada por cercanía; los medidores sin coordenadas quedan fuera.
         items(sortedRows, key = { it.meter.numeroSerie }) { row ->
             val m = row.meter
             val distText = row.distanceMeters?.let { "${it.roundToInt()} m" } ?: "Sin coords"
