@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -41,6 +43,9 @@ data class MeterRouteRow(
 @Composable
 fun RutaMedidoresScreen(
     meters: List<MedidorEntity>,
+    availableMrus: List<String>,
+    selectedMru: String,
+    onSelectMru: (String) -> Unit,
     operatorGps: GpsPoint?,
     radiusMeters: Int,
     onRadiusChange: (Int) -> Unit,
@@ -63,6 +68,7 @@ fun RutaMedidoresScreen(
     var manualLat by remember { mutableStateOf("") }
     var manualLon by remember { mutableStateOf("") }
     var deleteCandidate by remember { mutableStateOf<String?>(null) }
+    var mruMenuExpanded by remember { mutableStateOf(false) }
 
     deleteCandidate?.let { day ->
         AlertDialog(
@@ -111,6 +117,42 @@ fun RutaMedidoresScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Selecciona la MRU de trabajo", style = MaterialTheme.typography.titleMedium)
+                androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = selectedMru.ifBlank { "Seleccionar MRU" },
+                        onValueChange = {},
+                        readOnly = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("MRU") },
+                    )
+                    androidx.compose.material3.TextButton(
+                        onClick = { mruMenuExpanded = true },
+                        modifier = Modifier.align(androidx.compose.ui.Alignment.CenterEnd),
+                    ) { Text("Elegir") }
+                    DropdownMenu(
+                        expanded = mruMenuExpanded,
+                        onDismissRequest = { mruMenuExpanded = false },
+                    ) {
+                        availableMrus.forEach { mru ->
+                            DropdownMenuItem(
+                                text = { Text(mru) },
+                                onClick = { onSelectMru(mru); mruMenuExpanded = false },
+                            )
+                        }
+                    }
+                }
+                Text(
+                    if (selectedMru.isBlank()) "Selecciona una MRU para cargar únicamente sus medidores."
+                    else "MRU $selectedMru · ${meters.size} medidores cargados",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
