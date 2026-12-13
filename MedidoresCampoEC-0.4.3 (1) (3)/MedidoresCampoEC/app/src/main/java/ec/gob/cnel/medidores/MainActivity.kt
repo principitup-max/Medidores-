@@ -145,11 +145,15 @@ fun MedidoresApp() {
     ) { uri ->
         if (uri != null) scope.launch {
             runCatching {
-                val imported = withContext(Dispatchers.IO) {
-                    RouteFileParser.parseUri(context, uri, uri.lastPathSegment)
+                val importedCount = withContext(Dispatchers.IO) {
+                    RouteFileParser.parseUriBatches(context, uri, uri.lastPathSegment, batchSize = 400) { batch ->
+                        kotlinx.coroutines.runBlocking { dao.upsertMedidores(batch) }
+                    }
                 }
-                withContext(Dispatchers.IO) { dao.upsertMedidores(imported) }
-                batchStatusText = "Ruta cargada: ${imported.size} medidores."
+                selectedMru = withContext(Dispatchers.IO) { dao.observeMrus().let { flow ->
+                    kotlinx.coroutines.flow.first(flow).firstOrNull().orEmpty()
+                } }
+                batchStatusText = "Catastro importado: $importedCount medidores. Selecciona la MRU para trabajar."
             }.onFailure { batchStatusText = "No se pudo importar: ${it.message}" }
         }
     }
