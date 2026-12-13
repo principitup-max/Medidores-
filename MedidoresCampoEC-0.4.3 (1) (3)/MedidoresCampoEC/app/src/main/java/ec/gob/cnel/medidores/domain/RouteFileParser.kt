@@ -23,6 +23,177 @@ import kotlin.math.sqrt
  */
 object RouteFileParser {
 
+    /**
+     * Importación incremental: nunca construye una lista con todo el catastro.
+     * Cada bloque se entrega al DAO y puede liberarse antes de leer el siguiente.
+     */
+    fun parseUriBatches(
+        context: Context,
+        uri: Uri,
+        displayName: String?,
+        batchSize: Int = 400,
+        onBatch: (List<MedidorEntity>) -> Unit,
+    ): Int {
+        val stream = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("No se pudo abrir el archivo seleccionado.")
+        return stream.use { input ->
+            val lower = (displayName ?: uri.toString()).lowercase()
+            if (lower.endsWith(".xlsx")) parseXlsxBatches(input, batchSize, onBatch)
+            else parseCsvBatches(input, batchSize, onBatch)
+        }
+    }
+
+    private fun parseCsvBatches(
+        input: InputStream,
+        batchSize: Int,
+        onBatch: (List<MedidorEntity>) -> Unit,
+    ): Int {
+        val reader = BufferedReader(InputStreamReader(input, Charsets.UTF_8))
+        var header: List<String>? = null
+        val batch = ArrayList<List<String>>(batchSize)
+        var total = 0
+        fun flush() {
+            if (batch.isEmpty()) return
+            val source = if (header != null) listOf(header!!) + batch else batch.toList()
+            val entities = rowsToEntities(source)
+            if (entities.isNotEmpty()) {
+                onBatch(entities)
+                total += entities.size
+            }
+            batch.clear()
+        }
+        reader.forEachLine { line ->
+            if (line.isNotBlank()) {
+                val sep = if (line.contains(';')) ';' else ','
+                val row = line.split(sep).map { it.trim().trim('"') }
+                if (header == null) {
+                    val normalized = row.map(::normalizeHeader)
+                    val hasHeader = normalized.any { it.contains("medidor") || it.contains("serie") ||
+                        it.contains("numero") || it == "mru" || it.contains("cuenta") }
+                    if (hasHeader) header = row else batch.add(row)
+                } else batch.add(row)
+                if (batch.size >= batchSize) flush()
+            }
+        }
+        flush()
+        return total
+    }
+
+    private fun parseXlsxBatches(
+        input: InputStream,
+        batchSize: Int,
+        onBatch: (List<MedidorEntity>) -> Unit,
+    ): Int {
+        val sharedStrings = mutableListOf<String>()
+        var total = 0
+        ZipInputStream(input).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                when (entry.name) {
+                    "xl/sharedStrings.xml" -> sharedStrings.addAll(parseSharedStringsStream(zis))
+                    "xl/worksheets/sheet1.xml" -> {
+                        total = parseSheetRowsBatched(zis, sharedStrings, batchSize, onBatch)
+                    }
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+        if (total == 0) throw IllegalArgumentException("No se encontraron medidores válidos en sheet1.xml.")
+        return total
+    }
+
+    private fun parseSharedStringsStream(input: InputStream): List<String> {
+        val result = mutableListOf<String>()
+        val parser = Xml.newPullParser()
+        parser.setInput(input, "UTF-8")
+        var inSi = false
+        val sb = StringBuilder()
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    if (parser.name == "si") { inSi = true; sb.setLength(0) }
+                    else if (inSi && parser.name == "t") sb.append(parser.nextText())
+                }
+                XmlPullParser.END_TAG -> if (parser.name == "si") {
+                    result.add(sb.toString().trim())
+                    inSi = false
+                }
+            }
+            event = parser.next()
+        }
+        return result
+    }
+
+    private fun parseSheetRowsBatched(
+        input: InputStream,
+        sharedStrings: List<String>,
+        batchSize: Int,
+        onBatch: (List<MedidorEntity>) -> Unit,
+    ): Int {
+        val parser = Xml.newPullParser()
+        parser.setInput(input, "UTF-8")
+        var currentRow = mutableListOf<String>()
+        var currentColIndex = 0
+        var cellType: String? = null
+        var inValue = false
+        var cellValue = ""
+        var header: List<String>? = null
+        val batch = ArrayList<List<String>>(batchSize)
+        var total = 0
+        fun flush() {
+            if (batch.isEmpty()) return
+            val source = if (header != null) listOf(header!!) + batch else batch.toList()
+            val entities = rowsToEntities(source)
+            if (entities.isNotEmpty()) {
+                onBatch(entities)
+                total += entities.size
+            }
+            batch.clear()
+        }
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> when (parser.name) {
+                    "row" -> { currentRow = mutableListOf(); currentColIndex = 0 }
+                    "c" -> {
+                        val ref = parser.getAttributeValue(null, "r") ?: ""
+                        val targetCol = colRefToIndex(ref)
+                        while (currentRow.size < targetCol) currentRow.add("")
+                        currentColIndex = targetCol
+                        cellType = parser.getAttributeValue(null, "t")
+                        cellValue = ""
+                    }
+                    "v", "t" -> inValue = true
+                }
+                XmlPullParser.TEXT -> if (inValue) cellValue += parser.text
+                XmlPullParser.END_TAG -> when (parser.name) {
+                    "v", "t" -> inValue = false
+                    "c" -> {
+                        val resolved = if (cellType == "s") {
+                            cellValue.toIntOrNull()?.let { sharedStrings.getOrNull(it) } ?: ""
+                        } else cellValue.trim()
+                        while (currentRow.size <= currentColIndex) currentRow.add("")
+                        currentRow[currentColIndex] = resolved
+                    }
+                    "row" -> if (currentRow.any { it.isNotBlank() }) {
+                        if (header == null) {
+                            val normalized = currentRow.map(::normalizeHeader)
+                            val hasHeader = normalized.any { it.contains("medidor") || it.contains("serie") ||
+                                it.contains("numero") || it == "mru" || it.contains("cuenta") }
+                            if (hasHeader) header = currentRow.toList() else batch.add(currentRow.toList())
+                        } else batch.add(currentRow.toList())
+                        if (batch.size >= batchSize) flush()
+                    }
+                }
+            }
+            event = parser.next()
+        }
+        flush()
+        return total
+    }
+
     fun parseUri(context: Context, uri: Uri, displayName: String?): List<MedidorEntity> {
         val stream = context.contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("No se pudo abrir el archivo seleccionado.")
