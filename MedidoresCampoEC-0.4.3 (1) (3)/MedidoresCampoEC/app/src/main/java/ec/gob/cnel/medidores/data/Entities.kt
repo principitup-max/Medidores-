@@ -33,6 +33,8 @@ data class MedidorEntity(
     val prefijoIdentificacion: String = "",
     val subtipoJnm: String? = null,
     val cuenta: String = "",
+    val nombreCliente: String = "",
+    val direccionServicio: String = "",
     val mru: String = "",
     val latitud: Double? = null,
     val longitud: Double? = null,
@@ -164,7 +166,7 @@ interface MedidorDao {
         EscrituraEntity::class,
         BitacoraEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -176,6 +178,12 @@ abstract class AppDatabase : RoomDatabase() {
 
         /** Migraciones explícitas. Cada cambio de esquema agrega una aquí. Nunca se borra la base en silencio. */
         private val MIGRATIONS: Array<Migration> = arrayOf(
+            object : Migration(4, 5) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN nombreCliente TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN direccionServicio TEXT NOT NULL DEFAULT ''")
+                }
+            },
             object : Migration(3, 4) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE lecturas ADD COLUMN jornadaFecha TEXT NOT NULL DEFAULT ''")
