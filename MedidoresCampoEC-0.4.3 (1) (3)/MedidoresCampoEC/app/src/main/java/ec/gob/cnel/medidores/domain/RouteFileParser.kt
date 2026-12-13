@@ -37,10 +37,23 @@ object RouteFileParser {
     ): Int {
         val stream = context.contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("No se pudo abrir el archivo seleccionado.")
-        return stream.use { input ->
+        return stream.use { raw ->
+            // Android SAF puede devolver documentId/URI sin extensión .xlsx.
+            // Detectamos el formato por la firma ZIP (PK), no por lastPathSegment.
+            val buffered = java.io.PushbackInputStream(raw, 8)
+            val signature = ByteArray(4)
+            val read = buffered.read(signature)
+            if (read > 0) buffered.unread(signature, 0, read)
+            val isZipWorkbook = read == 4 &&
+                signature[0] == 0x50.toByte() && signature[1] == 0x4B.toByte() &&
+                signature[2] in byteArrayOf(0x03, 0x05, 0x07).map { it.toByte() } &&
+                signature[3] in byteArrayOf(0x04, 0x06, 0x08).map { it.toByte() }
             val lower = (displayName ?: uri.toString()).lowercase()
-            if (lower.endsWith(".xlsx")) parseXlsxBatches(input, batchSize, onBatch)
-            else parseCsvBatches(input, batchSize, onBatch)
+            if (isZipWorkbook || lower.endsWith(".xlsx") || lower.endsWith(".xlsm")) {
+                parseXlsxBatches(buffered, batchSize, onBatch)
+            } else {
+                parseCsvBatches(buffered, batchSize, onBatch)
+            }
         }
     }
 
@@ -224,12 +237,20 @@ object RouteFileParser {
     fun parseUri(context: Context, uri: Uri, displayName: String?): List<MedidorEntity> {
         val stream = context.contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("No se pudo abrir el archivo seleccionado.")
-        return stream.use { input ->
+        return stream.use { raw ->
+            val buffered = java.io.PushbackInputStream(raw, 8)
+            val signature = ByteArray(4)
+            val read = buffered.read(signature)
+            if (read > 0) buffered.unread(signature, 0, read)
+            val isZipWorkbook = read == 4 &&
+                signature[0] == 0x50.toByte() && signature[1] == 0x4B.toByte() &&
+                signature[2] in byteArrayOf(0x03, 0x05, 0x07).map { it.toByte() } &&
+                signature[3] in byteArrayOf(0x04, 0x06, 0x08).map { it.toByte() }
             val lower = (displayName ?: uri.toString()).lowercase()
-            if (lower.endsWith(".xlsx")) {
-                parseXlsx(input)
+            if (isZipWorkbook || lower.endsWith(".xlsx") || lower.endsWith(".xlsm")) {
+                parseXlsx(buffered)
             } else {
-                parseCsv(input)
+                parseCsv(buffered)
             }
         }
     }
