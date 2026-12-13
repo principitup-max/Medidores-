@@ -81,6 +81,14 @@ data class BitacoraEntity(
 
 data class JornadaResumen(val fecha: String, val cantidad: Int)
 
+data class MruResumen(
+    val mru: String,
+    val latitud: Double?,
+    val longitud: Double?,
+    val cantidad: Long,
+    val sinCoordenadas: Long,
+)
+
 data class JornadaExportRow(
     val fecha: String,
     val cuenta: String,
