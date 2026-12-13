@@ -440,7 +440,9 @@ object RouteFileParser {
         require(idIdx >= 0) { "No se encontró la columna del número de medidor." }
 
         val brandIdx = if (hasHeader) column("marca", "fabricante", "brand", "manufacturer") else 1
-        val accountIdx = if (hasHeader) column("cuenta", "cuentacontrato", "suministro", "contrato", "account") else -1
+        val accountIdx = if (hasHeader) column("cuentacontrato", "cuenta", "suministro", "contrato", "account") else -1
+        val nameIdx = if (hasHeader) column("nombre", "nombrecliente", "cliente", "razonsocial") else -1
+        val addressIdx = if (hasHeader) column("direcciondelservicio", "direccionservicio", "direccion", "domicilio") else -1
         val mruIdx = if (hasHeader) column("mru", "unidadlectura", "rutalectura", "ruta", "porcion") else -1
         val latIdx = if (hasHeader) column("latitud", "latitude", "lat") else 2
         val lonIdx = if (hasHeader) column("longitud", "longitude", "lon", "lng") else 3
@@ -479,6 +481,8 @@ object RouteFileParser {
                 numeroSerie = rawId,
                 marcaReferencia = normalizeBrand(rawBrand),
                 cuenta = cols.getOrNull(accountIdx).orEmpty().trim(),
+                nombreCliente = cols.getOrNull(nameIdx).orEmpty().trim(),
+                direccionServicio = cols.getOrNull(addressIdx).orEmpty().trim(),
                 mru = cols.getOrNull(mruIdx).orEmpty().trim(),
                 latitud = lat,
                 longitud = lon,
