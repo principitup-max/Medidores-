@@ -62,11 +62,11 @@ object JornadaCsv {
     fun build(rows: List<JornadaCsvRow>): String {
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         return buildString {
-            append("jornada;cuenta;MRU;medidor;marca;lectura_kWh;fecha_hora\\n")
+            append("jornada;cuenta;MRU;medidor;marca;lectura_kWh;fecha_hora\n")
             rows.forEach { r ->
                 val values = listOf(r.fecha, r.cuenta, r.mru, r.medidor, r.marca, DownloadCsv.normalizeKwh(r.lecturaKwh), fmt.format(Date(r.fechaHora)))
                 append(values.joinToString(";") { cell(it) })
-                append('\\n')
+                append('\n')
             }
         }
     }
