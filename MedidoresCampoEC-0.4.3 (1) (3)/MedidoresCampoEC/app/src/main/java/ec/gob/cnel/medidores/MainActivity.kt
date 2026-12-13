@@ -150,9 +150,7 @@ fun MedidoresApp() {
                         kotlinx.coroutines.runBlocking { dao.upsertMedidores(batch) }
                     }
                 }
-                selectedMru = withContext(Dispatchers.IO) { dao.observeMrus().let { flow ->
-                    kotlinx.coroutines.flow.first(flow).firstOrNull().orEmpty()
-                } }
+                selectedMru = ""
                 batchStatusText = "Catastro importado: $importedCount medidores. Selecciona la MRU para trabajar."
             }.onFailure { batchStatusText = "No se pudo importar: ${it.message}" }
         }
