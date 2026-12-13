@@ -55,6 +55,7 @@ fun RutaMedidoresScreen(
     onRefreshGps: () -> Unit,
     onImportExcelOrCsv: () -> Unit,
     onAddManualMeter: (numero: String, marca: String, lat: Double?, lon: Double?) -> Unit,
+    onUpdateMeterBrand: (MedidorEntity, String) -> Unit,
     onReadSingleMeter: (MedidorEntity) -> Unit,
     onReadRadiusBatch: (List<MedidorEntity>) -> Unit,
     onCancelBatch: () -> Unit,
@@ -85,7 +86,7 @@ fun RutaMedidoresScreen(
         )
     }
 
-    val brandChoices = listOf("AUTO", "NINGBO", "XLE", "SUNRISE", "WASION", "SANXING", "JIANAN", "STAR", "STAR34")
+    val brandChoices = listOf("AUTO", "NINGBO", "XLE", "SUNRISE", "WASION", "SANXING", "JIANAN", "STAR", "STAR34", "HEXING", "CONTELECA", "SONGHE", "SENTAI", "TRJ", "JH", "WASION34")
 
     val missingCoordsCount = meters.count { meter ->
         meter.latitud == null || meter.longitud == null ||
@@ -439,6 +440,26 @@ fun RutaMedidoresScreen(
                             text = "Ref: ${m.marcaReferencia} · Detectada: ${m.marcaDetectada.ifEmpty { "—" }} · ${m.estadoLectura}",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        var brandMenuExpanded by remember(m.numeroSerie) { mutableStateOf(false) }
+                        androidx.compose.foundation.layout.Box {
+                            OutlinedButton(onClick = { brandMenuExpanded = true }) {
+                                Text("Marca seleccionada: ${m.marcaReferencia.ifBlank { "AUTO" }} ▾")
+                            }
+                            DropdownMenu(
+                                expanded = brandMenuExpanded,
+                                onDismissRequest = { brandMenuExpanded = false },
+                            ) {
+                                brandChoices.forEach { brand ->
+                                    DropdownMenuItem(
+                                        text = { Text(brand) },
+                                        onClick = {
+                                            onUpdateMeterBrand(m, brand)
+                                            brandMenuExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
                         if (m.ultimoValorPrincipal.isNotEmpty()) {
                             Text(
                                 text = "Último valor: ${m.ultimoValorPrincipal}",
