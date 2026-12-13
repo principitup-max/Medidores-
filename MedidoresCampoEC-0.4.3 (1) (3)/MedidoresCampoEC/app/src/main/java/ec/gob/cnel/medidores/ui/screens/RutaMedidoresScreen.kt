@@ -86,7 +86,13 @@ fun RutaMedidoresScreen(
         )
     }
 
-    val brandChoices = listOf("AUTO", "NINGBO", "XLE", "SUNRISE", "WASION", "SANXING", "JIANAN", "STAR", "STAR34", "HEXING", "CONTELECA", "SONGHE", "SENTAI", "TRJ", "JH", "WASION34")
+    // Las marcas disponibles salen de los registros realmente importados.
+    // No se mantiene un catálogo inventado ni se agregan fabricantes ajenos a los datos.
+    val brandChoices = remember(meters) {
+        (listOf("AUTO") + meters.mapNotNull { meter ->
+            meter.marcaReferencia.trim().takeIf { it.isNotBlank() && !it.equals("AUTO", ignoreCase = true) }
+        }.distinctBy { it.uppercase() }.sortedBy { it.uppercase() })
+    }
 
     val missingCoordsCount = meters.count { meter ->
         meter.latitud == null || meter.longitud == null ||
@@ -309,34 +315,14 @@ fun RutaMedidoresScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text("Marca de referencia (la respuesta /?ID! confirma la real):", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        brandChoices.take(4).forEach { b ->
-                            FilterChip(
-                                selected = manualMarca == b,
-                                onClick = { manualMarca = b },
-                                label = { Text(b) },
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        brandChoices.drop(4).take(4).forEach { b ->
-                            FilterChip(
-                                selected = manualMarca == b,
-                                onClick = { manualMarca = b },
-                                label = { Text(b) },
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        brandChoices.drop(8).forEach { b ->
-                            FilterChip(
-                                selected = manualMarca == b,
-                                onClick = { manualMarca = b },
-                                label = { Text(b) },
-                            )
-                        }
-                    }
+                    Text("Marca de referencia (escribe la marca del medidor):", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = manualMarca,
+                        onValueChange = { manualMarca = it.uppercase() },
+                        label = { Text("Marca") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = manualLat,
