@@ -510,7 +510,7 @@ object RouteFileParser {
         val q6 = (1.0 + 2.0 * t1 + c1) * d.pow(3) / 6.0
         val q7 = (5.0 - 2.0 * c1 + 28.0 * t1 - 3.0 * c1 * c1 +
             8.0 * eccPrimeSquared + 24.0 * t1 * t1) * d.pow(5) / 120.0
-        val lon0 = Math.toRadians((zone - 1) * 6 - 180 + 3)
+        val lon0 = Math.toRadians(((zone - 1) * 6 - 180 + 3).toDouble())
         val lon = lon0 + (q5 - q6 + q7) / cosFp
         val latitude = Math.toDegrees(lat)
         val longitude = Math.toDegrees(lon)
