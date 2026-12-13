@@ -411,6 +411,12 @@ fun MedidoresApp() {
                             )
                         }
                     },
+                    onUpdateMeterBrand = { meter, brand ->
+                        scope.launch {
+                            dao.upsertMedidor(meter.copy(marcaReferencia = brand))
+                            batchStatusText = "Marca de ${meter.numeroSerie} guardada: $brand"
+                        }
+                    },
                     onReadSingleMeter = { startBatchRouteRead(listOf(it)) },
                     onReadRadiusBatch = { startBatchRouteRead(it) },
                     onCancelBatch = { activeJob?.cancel() },
