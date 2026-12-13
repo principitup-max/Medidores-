@@ -131,7 +131,9 @@ fun MedidoresApp() {
         }
         pendingExportDay = null
     }
-    val routeMeters by dao.observeMedidores().collectAsState(initial = emptyList())
+    val availableMrus by dao.observeMrus().collectAsState(initial = emptyList())
+    var selectedMru by remember { mutableStateOf("") }
+    val routeMeters by dao.observeMedidoresPorMru(selectedMru).collectAsState(initial = emptyList())
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -364,6 +366,9 @@ fun MedidoresApp() {
                 )
                 1 -> RutaMedidoresScreen(
                     meters = routeMeters,
+                    availableMrus = availableMrus,
+                    selectedMru = selectedMru,
+                    onSelectMru = { selectedMru = it },
                     operatorGps = operatorGps,
                     radiusMeters = radiusMeters,
                     onRadiusChange = { radiusMeters = it },
