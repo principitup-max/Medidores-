@@ -114,6 +114,9 @@ interface MedidorDao {
     @Query("SELECT l.jornadaFecha AS fecha, COALESCE(m.cuenta, '') AS cuenta, COALESCE(m.mru, '') AS mru, l.medidorSerie AS medidorSerie, COALESCE(m.marcaDetectada, m.marcaReferencia, '') AS marca, l.valor AS valor, l.timestampMs AS timestampMs FROM lecturas l LEFT JOIN medidores m ON m.numeroSerie = l.medidorSerie WHERE l.jornadaFecha = :fecha AND l.obis = '1.8.0' ORDER BY l.timestampMs ASC")
     suspend fun lecturasParaExportar(fecha: String): List<JornadaExportRow>
 
+    @Query("UPDATE medidores SET estadoLectura = 'PENDIENTE', ultimoValorPrincipal = '', ultimaLecturaMs = 0 WHERE numeroSerie IN (SELECT medidorSerie FROM lecturas WHERE jornadaFecha = :fecha) AND strftime('%Y-%m-%d', ultimaLecturaMs / 1000, 'unixepoch', 'localtime') = :fecha")
+    suspend fun resetEstadoMedidoresJornada(fecha: String)
+
     @Query("DELETE FROM lecturas WHERE jornadaFecha = :fecha")
     suspend fun borrarJornada(fecha: String)
 
