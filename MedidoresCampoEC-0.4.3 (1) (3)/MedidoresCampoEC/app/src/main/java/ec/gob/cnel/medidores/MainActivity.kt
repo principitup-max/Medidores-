@@ -29,6 +29,7 @@ import androidx.core.content.ContextCompat
 import ec.gob.cnel.medidores.data.AppDatabase
 import ec.gob.cnel.medidores.data.LecturaEntity
 import ec.gob.cnel.medidores.data.MedidorEntity
+import ec.gob.cnel.medidores.data.MruResumen
 import ec.gob.cnel.medidores.domain.DownloadCsv
 import ec.gob.cnel.medidores.domain.DownloadRow
 import ec.gob.cnel.medidores.domain.JornadaCsv
@@ -131,9 +132,24 @@ fun MedidoresApp() {
         }
         pendingExportDay = null
     }
-    val availableMrus by dao.observeMrus().collectAsState(initial = emptyList())
+    val mruSummaries by dao.observeMruResumenes().collectAsState(initial = emptyList())
     var selectedMru by remember { mutableStateOf("") }
     val routeMeters by dao.observeMedidoresPorMru(selectedMru).collectAsState(initial = emptyList())
+
+    // Al tener GPS, propone automáticamente la MRU cuyo centro de medidores queda más cerca.
+    LaunchedEffect(operatorGps, mruSummaries) {
+        if (selectedMru.isBlank() && operatorGps != null) {
+            val nearest = mruSummaries
+                .filter { it.latitud != null && it.longitud != null }
+                .minByOrNull {
+                    RouteFileParser.distanceMeters(
+                        operatorGps!!.latitude, operatorGps!!.longitude,
+                        it.latitud!!, it.longitud!!,
+                    )
+                }
+            if (nearest != null) selectedMru = nearest.mru
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -368,7 +384,7 @@ fun MedidoresApp() {
                 )
                 1 -> RutaMedidoresScreen(
                     meters = routeMeters,
-                    availableMrus = availableMrus,
+                    mruSummaries = mruSummaries,
                     selectedMru = selectedMru,
                     onSelectMru = { selectedMru = it },
                     operatorGps = operatorGps,
