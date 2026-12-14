@@ -136,18 +136,22 @@ fun MedidoresApp() {
     var selectedMru by remember { mutableStateOf("") }
     val routeMeters by dao.observeMedidoresPorMru(selectedMru).collectAsState(initial = emptyList())
 
-    // Al tener GPS, propone automáticamente la MRU cuyo centro de medidores queda más cerca.
+    // Recalcula la MRU más cercana cada vez que se actualiza la ubicación GPS.
     LaunchedEffect(operatorGps, mruSummaries) {
-        if (selectedMru.isBlank() && operatorGps != null) {
+        val currentLocation = operatorGps
+        if (currentLocation != null && mruSummaries.isNotEmpty()) {
             val nearest = mruSummaries
                 .filter { it.latitud != null && it.longitud != null }
                 .minByOrNull {
                     RouteFileParser.distanceMeters(
-                        operatorGps!!.latitude, operatorGps!!.longitude,
+                        currentLocation.latitude, currentLocation.longitude,
                         it.latitud!!, it.longitud!!,
                     )
                 }
-            if (nearest != null) selectedMru = nearest.mru
+            if (nearest != null && selectedMru != nearest.mru) {
+                selectedMru = nearest.mru
+                batchStatusText = "MRU más cercana a tu ubicación: ${nearest.mru}"
+            }
         }
     }
 
