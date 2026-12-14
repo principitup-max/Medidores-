@@ -84,8 +84,10 @@ object RouteFileParser {
                 val row = line.split(sep).map { it.trim().trim('"') }
                 if (header == null && !headerSearchDone) {
                     val normalized = row.map(::normalizeHeader)
-                    val hasHeader = normalized.any { it.contains("medidor") || it.contains("serie") ||
-                        it.contains("numero") || it == "mru" || it.contains("cuenta") }
+                    val hasHeader = normalized.contains("cuentacontrato") &&
+                        normalized.contains("medidor") &&
+                        normalized.contains("mru") &&
+                        normalized.contains("marcamedidor")
                     if (hasHeader) {
                         header = row
                         pendingHeaderRows.clear()
@@ -209,8 +211,10 @@ object RouteFileParser {
                     "row" -> if (currentRow.any { it.isNotBlank() }) {
                         if (header == null && !headerSearchDone) {
                             val normalized = currentRow.map(::normalizeHeader)
-                            val hasHeader = normalized.any { it.contains("medidor") || it.contains("serie") ||
-                                it.contains("numero") || it == "mru" || it.contains("cuenta") }
+                            val hasHeader = normalized.contains("cuentacontrato") &&
+                        normalized.contains("medidor") &&
+                        normalized.contains("mru") &&
+                        normalized.contains("marcamedidor")
                             if (hasHeader) {
                                 header = currentRow.toList()
                                 pendingHeaderRows.clear()
@@ -439,7 +443,12 @@ object RouteFileParser {
         ) else 0
         require(idIdx >= 0) { "No se encontró la columna del número de medidor." }
 
-        val brandIdx = if (hasHeader) column("marca", "fabricante", "brand", "manufacturer") else 1
+        // En el catastro CNEL la columna oficial es "Marca Medidor".
+        // Priorizarla explícitamente para no tomar otra columna descriptiva.
+        val brandIdx = if (hasHeader) column(
+            "marcamedidor", "marca", "fabricante", "brand", "manufacturer"
+        ) else 1
+        require(brandIdx >= 0) { "No se encontró la columna 'Marca Medidor' en el catastro." }
         val accountIdx = if (hasHeader) column("cuentacontrato", "cuenta", "suministro", "contrato", "account") else -1
         val nameIdx = if (hasHeader) column("nombre", "nombrecliente", "cliente", "razonsocial") else -1
         val addressIdx = if (hasHeader) column("direcciondelservicio", "direccionservicio", "direccion", "domicilio") else -1
