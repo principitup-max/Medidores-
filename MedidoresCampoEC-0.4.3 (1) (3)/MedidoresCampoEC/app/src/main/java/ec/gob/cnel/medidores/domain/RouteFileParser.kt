@@ -28,12 +28,12 @@ object RouteFileParser {
      * Importación incremental: nunca construye una lista con todo el catastro.
      * Cada bloque se entrega al DAO y puede liberarse antes de leer el siguiente.
      */
-    fun parseUriBatches(
+    suspend fun parseUriBatches(
         context: Context,
         uri: Uri,
         displayName: String?,
         batchSize: Int = 400,
-        onBatch: (List<MedidorEntity>) -> Unit,
+        onBatch: suspend (List<MedidorEntity>) -> Unit,
     ): Int {
         val stream = context.contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("No se pudo abrir el archivo seleccionado.")
@@ -57,10 +57,10 @@ object RouteFileParser {
         }
     }
 
-    private fun parseCsvBatches(
+    private suspend fun parseCsvBatches(
         input: InputStream,
         batchSize: Int,
-        onBatch: (List<MedidorEntity>) -> Unit,
+        onBatch: suspend (List<MedidorEntity>) -> Unit,
     ): Int {
         val reader = BufferedReader(InputStreamReader(input, Charsets.UTF_8))
         var header: List<String>? = null
@@ -68,7 +68,7 @@ object RouteFileParser {
         val pendingHeaderRows = mutableListOf<List<String>>()
         val batch = ArrayList<List<String>>(batchSize)
         var total = 0
-        fun flush() {
+        suspend fun flush() {
             if (batch.isEmpty()) return
             val source = if (header != null) listOf(header!!) + batch else batch.toList()
             val entities = rowsToEntities(source)
@@ -78,7 +78,8 @@ object RouteFileParser {
             }
             batch.clear()
         }
-        reader.forEachLine { line ->
+        while (true) {
+            val line = reader.readLine() ?: break
             if (line.isNotBlank()) {
                 val sep = if (line.contains(';')) ';' else ','
                 val row = line.split(sep).map { it.trim().trim('"') }
@@ -108,10 +109,10 @@ object RouteFileParser {
         return total
     }
 
-    private fun parseXlsxBatches(
+    private suspend fun parseXlsxBatches(
         input: InputStream,
         batchSize: Int,
-        onBatch: (List<MedidorEntity>) -> Unit,
+        onBatch: suspend (List<MedidorEntity>) -> Unit,
     ): Int {
         val sharedStrings = mutableListOf<String>()
         var total = 0
@@ -155,11 +156,11 @@ object RouteFileParser {
         return result
     }
 
-    private fun parseSheetRowsBatched(
+    private suspend fun parseSheetRowsBatched(
         input: InputStream,
         sharedStrings: List<String>,
         batchSize: Int,
-        onBatch: (List<MedidorEntity>) -> Unit,
+        onBatch: suspend (List<MedidorEntity>) -> Unit,
     ): Int {
         val parser = Xml.newPullParser()
         parser.setInput(input, "UTF-8")
@@ -173,7 +174,7 @@ object RouteFileParser {
         val pendingHeaderRows = mutableListOf<List<String>>()
         val batch = ArrayList<List<String>>(batchSize)
         var total = 0
-        fun flush() {
+        suspend fun flush() {
             if (batch.isEmpty()) return
             val source = if (header != null) listOf(header!!) + batch else batch.toList()
             val entities = rowsToEntities(source)
