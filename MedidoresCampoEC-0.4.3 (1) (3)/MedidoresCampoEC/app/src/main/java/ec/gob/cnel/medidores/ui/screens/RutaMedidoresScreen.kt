@@ -49,7 +49,7 @@ fun RutaMedidoresScreen(
     onSelectMru: (String) -> Unit,
     selectedPorcion: String,
     onSelectPorcion: (String) -> Unit,
-    allMetersForProximity: List<MedidorEntity>,
+    portionChoices: List<String>,
     operatorGps: GpsPoint?,
     radiusMeters: Int,
     onRadiusChange: (Int) -> Unit,
@@ -98,7 +98,6 @@ fun RutaMedidoresScreen(
         }.distinctBy { it.uppercase() }.sortedBy { it.uppercase() })
     }
 
-    val portionChoices = remember(meters) { meters.map { it.porcion.trim() }.filter { it.isNotBlank() }.distinct().sorted() }
     val visibleMeters = remember(meters, selectedPorcion) { if (selectedPorcion.isBlank()) meters else meters.filter { it.porcion.trim() == selectedPorcion } }
 
     val missingCoordsCount = visibleMeters.count { meter ->
@@ -121,12 +120,11 @@ fun RutaMedidoresScreen(
         }.sortedWith(compareBy<MeterRouteRow> { it.distanceMeters ?: Double.MAX_VALUE }.thenBy { it.meter.numeroSerie })
     }
 
-    val rankedMrus = remember(mruSummaries, allMetersForProximity, operatorGps) {
+    // Distancia aproximada al centro geográfico de la MRU; evita recorrer miles de medidores en cada recomposición.
+    val rankedMrus = remember(mruSummaries, operatorGps) {
         mruSummaries.map { summary ->
-            val distance = if (operatorGps != null) {
-                allMetersForProximity.asSequence().filter { it.mru == summary.mru && it.latitud != null && it.longitud != null }
-                    .map { RouteFileParser.distanceMeters(operatorGps.latitude, operatorGps.longitude, it.latitud!!, it.longitud!!) }
-                    .minOrNull()
+            val distance = if (operatorGps != null && summary.latitud != null && summary.longitud != null) {
+                RouteFileParser.distanceMeters(operatorGps.latitude, operatorGps.longitude, summary.latitud, summary.longitud)
             } else null
             summary to distance
         }.sortedWith(compareBy<Pair<MruResumen, Double?>> { it.second ?: Double.MAX_VALUE }.thenBy { it.first.mru })
@@ -156,7 +154,7 @@ fun RutaMedidoresScreen(
                         onClick = { mruMenuExpanded = true },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (selectedMru.isBlank()) "Elegir MRU" else "MRU $selectedMru  ▾")
+                        Text(if (selectedMru.isBlank()) "Elegir cualquier MRU" else "MRU $selectedMru  ▾")
                     }
                     DropdownMenu(
                         expanded = mruMenuExpanded,
@@ -191,7 +189,7 @@ fun RutaMedidoresScreen(
                         DropdownMenu(expanded = porcionMenuExpanded, onDismissRequest = { porcionMenuExpanded = false }) {
                             DropdownMenuItem(text = { Text("Todas las porciones") }, onClick = { onSelectPorcion(""); porcionMenuExpanded = false })
                             portionChoices.forEach { portion ->
-                                DropdownMenuItem(text = { Text("Porción $portion · ${meters.count { it.porcion.trim() == portion }} medidores") }, onClick = { onSelectPorcion(portion); porcionMenuExpanded = false })
+                                DropdownMenuItem(text = { Text("Porción $portion") }, onClick = { onSelectPorcion(portion); porcionMenuExpanded = false })
                             }
                         }
                     }
