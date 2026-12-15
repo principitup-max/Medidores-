@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbManager
 import android.os.Build
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -97,6 +98,8 @@ fun MedidoresApp() {
     var usbAdapters by remember { mutableStateOf(UsbChipsetRegistry.scanAdapters(context)) }
     var selectedUsb by remember { mutableStateOf<DetectedUsbAdapter?>(null) }
     var operatorGps by remember { mutableStateOf<GpsPoint?>(null) }
+    var locationPermissionGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) }
+    var autoFollowGps by remember { mutableStateOf(true) }
     var radiusMeters by remember { mutableIntStateOf(100) }
     var isBatchRunning by remember { mutableStateOf(false) }
     var batchStatusText by remember { mutableStateOf("") }
@@ -133,24 +136,24 @@ fun MedidoresApp() {
         pendingExportDay = null
     }
     val mruSummaries by dao.observeMruResumenes().collectAsState(initial = emptyList())
+    val allMeters by dao.observeMedidores().collectAsState(initial = emptyList())
     var selectedMru by remember { mutableStateOf("") }
+    var selectedPorcion by remember { mutableStateOf("") }
     val routeMeters by dao.observeMedidoresPorMru(selectedMru).collectAsState(initial = emptyList())
 
-    // Recalcula la MRU más cercana cada vez que se actualiza la ubicación GPS.
-    LaunchedEffect(operatorGps, mruSummaries) {
-        val currentLocation = operatorGps
-        if (currentLocation != null && mruSummaries.isNotEmpty()) {
-            val nearest = mruSummaries
-                .filter { it.latitud != null && it.longitud != null }
-                .minByOrNull {
-                    RouteFileParser.distanceMeters(
-                        currentLocation.latitude, currentLocation.longitude,
-                        it.latitud!!, it.longitud!!,
-                    )
-                }
-            if (nearest != null && selectedMru != nearest.mru) {
-                selectedMru = nearest.mru
-                batchStatusText = "MRU más cercana a tu ubicación: ${nearest.mru}"
+    // La cercanía se calcula contra cada medidor individual, no contra el centroide de la MRU.
+    // La selección manual desactiva el seguimiento automático hasta volver a pulsar GPS.
+    LaunchedEffect(operatorGps, allMeters, autoFollowGps) {
+        val here = operatorGps
+        if (autoFollowGps && here != null) {
+            val nearestMeter = allMeters.asSequence()
+                .filter { it.mru.isNotBlank() && it.latitud != null && it.longitud != null &&
+                    it.latitud in -90.0..90.0 && it.longitud in -180.0..180.0 &&
+                    !(it.latitud == 0.0 && it.longitud == 0.0) }
+                .minByOrNull { meter -> RouteFileParser.distanceMeters(here.latitude, here.longitude, meter.latitud!!, meter.longitud!!) }
+            if (nearestMeter != null) {
+                selectedMru = nearestMeter.mru
+                selectedPorcion = nearestMeter.porcion
             }
         }
     }
@@ -158,7 +161,9 @@ fun MedidoresApp() {
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
+        locationPermissionGranted = granted
         if (granted) operatorGps = LocationHelper.getBestLastKnownLocation(context)
+        else batchStatusText = "Permiso de ubicación denegado. Activa el GPS y concede el permiso para buscar medidores cercanos."
     }
     val routeFileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -171,14 +176,23 @@ fun MedidoresApp() {
                     }
                 }
                 selectedMru = ""
-                batchStatusText = "Catastro importado: $importedCount medidores. Selecciona la MRU para trabajar."
+                selectedPorcion = ""
+                autoFollowGps = true
+                batchStatusText = "Catastro importado: $importedCount medidores. Buscando el medidor más cercano a tu GPS."
             }.onFailure { batchStatusText = "No se pudo importar: ${it.message}" }
         }
     }
 
     LaunchedEffect(Unit) {
-        permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-        operatorGps = LocationHelper.getBestLastKnownLocation(context)
+        if (!locationPermissionGranted) permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        else operatorGps = LocationHelper.getBestLastKnownLocation(context)
+    }
+    DisposableEffect(context, locationPermissionGranted) {
+        if (!locationPermissionGranted) onDispose { }
+        else {
+            val stopUpdates = LocationHelper.startLocationUpdates(context) { fresh -> operatorGps = fresh }
+            onDispose { stopUpdates() }
+        }
     }
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
@@ -390,13 +404,16 @@ fun MedidoresApp() {
                     meters = routeMeters,
                     mruSummaries = mruSummaries,
                     selectedMru = selectedMru,
-                    onSelectMru = { selectedMru = it },
+                    onSelectMru = { selectedMru = it; selectedPorcion = ""; autoFollowGps = false },
+                    selectedPorcion = selectedPorcion,
+                    onSelectPorcion = { selectedPorcion = it; autoFollowGps = false },
+                    allMetersForProximity = allMeters,
                     operatorGps = operatorGps,
                     radiusMeters = radiusMeters,
                     onRadiusChange = { radiusMeters = it },
                     isBatchRunning = isBatchRunning,
                     batchStatusText = batchStatusText,
-                    onRefreshGps = { operatorGps = LocationHelper.getBestLastKnownLocation(context) },
+                    onRefreshGps = { autoFollowGps = true; operatorGps = LocationHelper.getBestLastKnownLocation(context) },
                     onImportExcelOrCsv = {
                         routeFileLauncher.launch(
                             arrayOf(
@@ -410,6 +427,7 @@ fun MedidoresApp() {
                             dao.upsertMedidor(
                                 MedidorEntity(
                                     numeroSerie = numero, marcaReferencia = marca, mru = selectedMru,
+                                    porcion = selectedPorcion,
                                     latitud = lat, longitud = lon, estadoLectura = "PENDIENTE",
                                 ),
                             )
