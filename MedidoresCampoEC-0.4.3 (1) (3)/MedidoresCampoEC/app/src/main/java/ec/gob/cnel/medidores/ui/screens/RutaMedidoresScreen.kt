@@ -54,6 +54,7 @@ fun RutaMedidoresScreen(
     radiusMeters: Int,
     onRadiusChange: (Int) -> Unit,
     isBatchRunning: Boolean,
+    isImporting: Boolean,
     batchStatusText: String,
     onRefreshGps: () -> Unit,
     onImportExcelOrCsv: () -> Unit,
@@ -233,26 +234,28 @@ fun RutaMedidoresScreen(
                     ) {
                         OutlinedButton(
                             onClick = onExportDownload,
-                            enabled = !isBatchRunning,
+                            enabled = !isBatchRunning && !isImporting,
                             modifier = Modifier.weight(1f),
                         ) {
                             Text("Exportar kWh")
                         }
                         OutlinedButton(
                             onClick = onImportExcelOrCsv,
-                            enabled = !isBatchRunning,
+                            enabled = !isBatchRunning && !isImporting,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Importar Excel / CSV")
+                            Text(if (isImporting) "Importando…" else "Importar Excel / CSV")
                         }
                         if (isBatchRunning) {
                             Button(onClick = onCancelBatch) {
                                 Text("Cancelar")
                             }
+                        } else if (isImporting) {
+                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
                         } else {
                             Button(
                                 onClick = { onReadRadiusBatch(targetsInRadius) },
-                                enabled = targetsInRadius.isNotEmpty(),
+                                enabled = targetsInRadius.isNotEmpty() && !isImporting,
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text("Leer Radio (${targetsInRadius.size})")
@@ -273,6 +276,10 @@ fun RutaMedidoresScreen(
                                 label = { Text("${r}m") },
                             )
                         }
+                    }
+                    if (isImporting) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                     if (batchStatusText.isNotEmpty()) {
                         Text(
