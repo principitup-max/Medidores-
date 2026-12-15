@@ -104,6 +104,7 @@ fun MedidoresApp() {
     var autoFollowGps by remember { mutableStateOf(true) }
     var radiusMeters by remember { mutableIntStateOf(100) }
     var isBatchRunning by remember { mutableStateOf(false) }
+    var isImportingCatastro by remember { mutableStateOf(false) }
     var batchStatusText by remember { mutableStateOf("") }
     val pcapExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap"),
@@ -168,24 +169,37 @@ fun MedidoresApp() {
     val routeFileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        if (uri != null) scope.launch {
-            runCatching {
-                val importedCount = withContext(Dispatchers.IO) {
-                    database.withTransaction {
-                        // Si el Excel falla a mitad de lectura, Room revierte y conserva el catastro anterior.
-                        dao.deleteAllMedidores()
-                        val count = RouteFileParser.parseUriBatches(context, uri, uri.lastPathSegment, batchSize = 250) { batch ->
-                            dao.upsertMedidores(batch)
+        if (uri != null && !isImportingCatastro) {
+            isImportingCatastro = true
+            batchStatusText = "Archivo seleccionado. Preparando importación del catastro; no cierres la aplicación."
+            scope.launch {
+                var processed = 0
+                try {
+                    val importedCount = withContext(Dispatchers.IO) {
+                        database.withTransaction {
+                            // Si el Excel falla a mitad de lectura, Room revierte y conserva el catastro anterior.
+                            dao.deleteAllMedidores()
+                            val count = RouteFileParser.parseUriBatches(context, uri, uri.lastPathSegment, batchSize = 250) { batch ->
+                                dao.upsertMedidores(batch)
+                                processed += batch.size
+                                withContext(Dispatchers.Main) {
+                                    batchStatusText = "Importando catastro… $processed medidores procesados. No cierres la aplicación."
+                                }
+                            }
+                            check(count > 0) { "El archivo no contiene medidores; se conserva el catastro anterior." }
+                            count
                         }
-                        check(count > 0) { "El archivo no contiene medidores; se conserva el catastro anterior." }
-                        count
                     }
+                    selectedMru = ""
+                    selectedPorcion = ""
+                    autoFollowGps = true
+                    batchStatusText = "Catastro importado correctamente: $importedCount medidores. Buscando el medidor más cercano a tu GPS."
+                } catch (error: Exception) {
+                    batchStatusText = "No se pudo importar el catastro: ${error.message ?: "error desconocido"}. El catastro anterior se conserva."
+                } finally {
+                    isImportingCatastro = false
                 }
-                selectedMru = ""
-                selectedPorcion = ""
-                autoFollowGps = true
-                batchStatusText = "Catastro importado: $importedCount medidores. Buscando el medidor más cercano a tu GPS."
-            }.onFailure { batchStatusText = "No se pudo importar: ${it.message}" }
+            }
         }
     }
 
@@ -418,6 +432,7 @@ fun MedidoresApp() {
                     radiusMeters = radiusMeters,
                     onRadiusChange = { radiusMeters = it },
                     isBatchRunning = isBatchRunning,
+                    isImporting = isImportingCatastro,
                     batchStatusText = batchStatusText,
                     onRefreshGps = { autoFollowGps = true; operatorGps = LocationHelper.getBestLastKnownLocation(context) },
                     onImportExcelOrCsv = {
