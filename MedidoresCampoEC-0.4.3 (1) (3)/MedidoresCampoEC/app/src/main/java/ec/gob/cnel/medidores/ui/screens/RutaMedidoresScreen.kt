@@ -47,6 +47,9 @@ fun RutaMedidoresScreen(
     mruSummaries: List<MruResumen>,
     selectedMru: String,
     onSelectMru: (String) -> Unit,
+    selectedPorcion: String,
+    onSelectPorcion: (String) -> Unit,
+    allMetersForProximity: List<MedidorEntity>,
     operatorGps: GpsPoint?,
     radiusMeters: Int,
     onRadiusChange: (Int) -> Unit,
@@ -71,6 +74,7 @@ fun RutaMedidoresScreen(
     var manualLon by remember { mutableStateOf("") }
     var deleteCandidate by remember { mutableStateOf<String?>(null) }
     var mruMenuExpanded by remember { mutableStateOf(false) }
+    var porcionMenuExpanded by remember { mutableStateOf(false) }
 
     deleteCandidate?.let { day ->
         AlertDialog(
@@ -94,14 +98,17 @@ fun RutaMedidoresScreen(
         }.distinctBy { it.uppercase() }.sortedBy { it.uppercase() })
     }
 
-    val missingCoordsCount = meters.count { meter ->
+    val portionChoices = remember(meters) { meters.map { it.porcion.trim() }.filter { it.isNotBlank() }.distinct().sorted() }
+    val visibleMeters = remember(meters, selectedPorcion) { if (selectedPorcion.isBlank()) meters else meters.filter { it.porcion.trim() == selectedPorcion } }
+
+    val missingCoordsCount = visibleMeters.count { meter ->
         meter.latitud == null || meter.longitud == null ||
             meter.latitud !in -90.0..90.0 || meter.longitud !in -180.0..180.0 ||
             (meter.latitud == 0.0 && meter.longitud == 0.0)
     }
 
-    val sortedRows: List<MeterRouteRow> = remember(meters, operatorGps) {
-        meters.mapNotNull { m ->
+    val sortedRows: List<MeterRouteRow> = remember(visibleMeters, operatorGps) {
+        visibleMeters.mapNotNull { m ->
             val lat = m.latitud
             val lon = m.longitud
             if (lat == null || lon == null || lat !in -90.0..90.0 ||
@@ -114,13 +121,12 @@ fun RutaMedidoresScreen(
         }.sortedWith(compareBy<MeterRouteRow> { it.distanceMeters ?: Double.MAX_VALUE }.thenBy { it.meter.numeroSerie })
     }
 
-    val rankedMrus = remember(mruSummaries, operatorGps) {
+    val rankedMrus = remember(mruSummaries, allMetersForProximity, operatorGps) {
         mruSummaries.map { summary ->
-            val distance = if (operatorGps != null && summary.latitud != null && summary.longitud != null) {
-                RouteFileParser.distanceMeters(
-                    operatorGps.latitude, operatorGps.longitude,
-                    summary.latitud, summary.longitud,
-                )
+            val distance = if (operatorGps != null) {
+                allMetersForProximity.asSequence().filter { it.mru == summary.mru && it.latitud != null && it.longitud != null }
+                    .map { RouteFileParser.distanceMeters(operatorGps.latitude, operatorGps.longitude, it.latitud!!, it.longitud!!) }
+                    .minOrNull()
             } else null
             summary to distance
         }.sortedWith(compareBy<Pair<MruResumen, Double?>> { it.second ?: Double.MAX_VALUE }.thenBy { it.first.mru })
@@ -169,19 +175,26 @@ fun RutaMedidoresScreen(
                 }
                 if (nearestMru != null) {
                     Text(
-                        "MRU más cercana por ubicación promedio: ${nearestMru.first.mru} · ${nearestMru.second!!.roundToInt()} m",
+                        "MRU más cercana (medidor individual): ${nearestMru.first.mru} · ${nearestMru.second!!.roundToInt()} m",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
                 if (selectedMru.isBlank()) {
-                    Text("Elige una MRU; se muestran únicamente sus medidores con coordenadas.")
+                    Text("Elige una MRU; se muestran únicamente sus medidores.")
                 } else {
-                    Text(
-                        "MRU $selectedMru · ${sortedRows.size} con coordenadas · $missingCoordsCount sin coordenadas (ocultos)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Text("MRU $selectedMru · ${visibleMeters.size} registros · ${sortedRows.size} con coordenadas · $missingCoordsCount sin coordenadas válidas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { porcionMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (selectedPorcion.isBlank()) "Todas las porciones ▾" else "Porción $selectedPorcion ▾")
+                        }
+                        DropdownMenu(expanded = porcionMenuExpanded, onDismissRequest = { porcionMenuExpanded = false }) {
+                            DropdownMenuItem(text = { Text("Todas las porciones") }, onClick = { onSelectPorcion(""); porcionMenuExpanded = false })
+                            portionChoices.forEach { portion ->
+                                DropdownMenuItem(text = { Text("Porción $portion · ${meters.count { it.porcion.trim() == portion }} medidores") }, onClick = { onSelectPorcion(portion); porcionMenuExpanded = false })
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -198,9 +211,9 @@ fun RutaMedidoresScreen(
                     )
                     Text(
                         text = if (operatorGps != null) {
-                            "Tu GPS: %.5f, %.5f".format(operatorGps.latitude, operatorGps.longitude)
+                            "Tu GPS: %.6f, %.6f · precisión ±${operatorGps.accuracyMeters?.roundToInt()?.toString() ?: "?"} m".format(operatorGps.latitude, operatorGps.longitude)
                         } else {
-                            "GPS sin fijar (pulsa Actualizar GPS)"
+                            "GPS buscando ubicación nueva…"
                         },
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodySmall,
