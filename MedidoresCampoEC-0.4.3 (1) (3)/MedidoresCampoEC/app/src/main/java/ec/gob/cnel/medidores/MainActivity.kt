@@ -174,9 +174,11 @@ fun MedidoresApp() {
                     database.withTransaction {
                         // Si el Excel falla a mitad de lectura, Room revierte y conserva el catastro anterior.
                         dao.deleteAllMedidores()
-                        RouteFileParser.parseUriBatches(context, uri, uri.lastPathSegment, batchSize = 250) { batch ->
+                        val count = RouteFileParser.parseUriBatches(context, uri, uri.lastPathSegment, batchSize = 250) { batch ->
                             kotlinx.coroutines.runBlocking { dao.upsertMedidores(batch) }
                         }
+                        check(count > 0) { "El archivo no contiene medidores; se conserva el catastro anterior." }
+                        count
                     }
                 }
                 selectedMru = ""
