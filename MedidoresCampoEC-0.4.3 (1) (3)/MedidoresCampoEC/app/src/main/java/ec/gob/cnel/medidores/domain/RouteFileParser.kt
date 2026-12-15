@@ -443,11 +443,13 @@ object RouteFileParser {
         ) else 0
         require(idIdx >= 0) { "No se encontró la columna del número de medidor." }
 
-        // En el catastro CNEL la columna oficial es "Marca Medidor".
-        // Priorizarla explícitamente para no tomar otra columna descriptiva.
-        val brandIdx = if (hasHeader) column(
-            "marcamedidor", "marca", "fabricante", "brand", "manufacturer"
-        ) else 1
+        // Catastro CNEL: la marca sale EXCLUSIVAMENTE de la columna
+        // cuyo encabezado normalizado es "marcamedidor" (Excel: columna BI).
+        // No buscar "marca" por aproximación: podría seleccionar otra columna.
+        val brandIdx = if (hasHeader) {
+            headers.indexOf("marcamedidor").takeIf { it >= 0 }
+                ?: column("marca", "fabricante", "brand", "manufacturer")
+        } else 1
         require(brandIdx >= 0) { "No se encontró la columna 'Marca Medidor' en el catastro." }
         val accountIdx = if (hasHeader) column("cuentacontrato", "cuenta", "suministro", "contrato", "account") else -1
         val nameIdx = if (hasHeader) column("nombre", "nombrecliente", "cliente", "razonsocial") else -1
@@ -474,7 +476,9 @@ object RouteFileParser {
                 .replace(Regex("[^a-zA-Z0-9]"), "")
                 .trim()
             if (rawId.isEmpty() || rawId.all { !it.isLetterOrDigit() }) return@mapNotNull null
-            val rawBrand = cols.getOrNull(brandIdx).orEmpty().ifBlank { "AUTO" }
+            // Conservar literalmente el fabricante del catastro. AUTO es un
+            // modo de identificación, no un fabricante ni un reemplazo de celdas vacías.
+            val rawBrand = cols.getOrNull(brandIdx).orEmpty().trim().ifBlank { "SIN DATO" }
             val directLat = cols.getOrNull(latIdx)?.replace(',', '.')?.toDoubleOrNull()
             val directLon = cols.getOrNull(lonIdx)?.replace(',', '.')?.toDoubleOrNull()
             val directValid = directLat != null && directLon != null &&
@@ -488,7 +492,7 @@ object RouteFileParser {
             val lon = if (directValid) directLon else converted?.second
             MedidorEntity(
                 numeroSerie = rawId,
-                marcaReferencia = normalizeBrand(rawBrand),
+                marcaReferencia = rawBrand,
                 cuenta = cols.getOrNull(accountIdx).orEmpty().trim(),
                 nombreCliente = cols.getOrNull(nameIdx).orEmpty().trim(),
                 direccionServicio = cols.getOrNull(addressIdx).orEmpty().trim(),
