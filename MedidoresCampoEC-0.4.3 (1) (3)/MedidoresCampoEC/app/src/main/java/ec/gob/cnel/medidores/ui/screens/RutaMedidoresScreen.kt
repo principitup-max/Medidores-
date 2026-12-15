@@ -17,6 +17,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import ec.gob.cnel.medidores.data.MedidorEntity
@@ -110,14 +112,20 @@ fun RutaMedidoresScreen(
             (meter.latitud == 0.0 && meter.longitud == 0.0)
     }
 
-    val sortedRows: List<MeterRouteRow> = remember(visibleMeters, operatorGps) {
+    // Evita recalcular y ordenar toda la MRU en cada pequeña variación del GPS.
+    // La cercanía se actualiza cuando el usuario se desplaza aproximadamente 11 m.
+    val gpsSortKey = operatorGps?.let {
+        "${(it.latitude * 10000).roundToInt()}:${(it.longitude * 10000).roundToInt()}"
+    }
+    val sortedRows: List<MeterRouteRow> = remember(visibleMeters, gpsSortKey) {
+        val gpsForSort = operatorGps
         visibleMeters.mapNotNull { m ->
             val lat = m.latitud
             val lon = m.longitud
             if (lat == null || lon == null || lat !in -90.0..90.0 ||
                 lon !in -180.0..180.0 || (lat == 0.0 && lon == 0.0)
             ) return@mapNotNull null
-            val dist = operatorGps?.let {
+            val dist = gpsForSort?.let {
                 RouteFileParser.distanceMeters(it.latitude, it.longitude, lat, lon)
             }
             MeterRouteRow(m, dist)
@@ -296,6 +304,11 @@ fun RutaMedidoresScreen(
         }
 
         item {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("● Leído", color = Color(0xFF66D99A), style = MaterialTheme.typography.labelSmall)
+                Text("● Error", color = Color(0xFFFF7777), style = MaterialTheme.typography.labelSmall)
+                Text("● Pendiente", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            }
             Text("Jornadas diarias · todas las MRU del día", style = MaterialTheme.typography.titleMedium)
             Text("Las lecturas se agrupan por fecha, aunque recorras varias porciones o MRU.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -411,7 +424,15 @@ fun RutaMedidoresScreen(
             val m = row.meter
             val distText = row.distanceMeters?.let { "${it.roundToInt()} m" } ?: "Sin coords"
             val inRadius = row.distanceMeters == null || row.distanceMeters <= radiusMeters
-            Card(modifier = Modifier.fillMaxWidth()) {
+            val statusColor = when (m.estadoLectura.uppercase()) {
+                "LEIDO" -> Color(0xFF143D2B)
+                "ERROR" -> Color(0xFF4A2025)
+                else -> MaterialTheme.colorScheme.surface
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = statusColor),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
