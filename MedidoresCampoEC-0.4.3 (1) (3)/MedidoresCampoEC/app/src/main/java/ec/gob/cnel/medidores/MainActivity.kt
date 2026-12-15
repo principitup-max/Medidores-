@@ -13,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.room.withTransaction
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Place
@@ -91,7 +92,8 @@ class MainActivity : ComponentActivity() {
 fun MedidoresApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val dao = remember { AppDatabase.getInstance(context).medidorDao() }
+    val database = remember { AppDatabase.getInstance(context) }
+    val dao = remember { database.medidorDao() }
     var currentTab by remember { mutableIntStateOf(1) }
     val hexFrames = remember { mutableStateListOf<HexLogFrame>() }
     var serialConfig by remember { mutableStateOf(SerialConfig()) }
@@ -136,24 +138,22 @@ fun MedidoresApp() {
         pendingExportDay = null
     }
     val mruSummaries by dao.observeMruResumenes().collectAsState(initial = emptyList())
-    val allMeters by dao.observeMedidores().collectAsState(initial = emptyList())
+    val porciones by dao.observePorciones().collectAsState(initial = emptyList())
     var selectedMru by remember { mutableStateOf("") }
     var selectedPorcion by remember { mutableStateOf("") }
     val routeMeters by dao.observeMedidoresPorMru(selectedMru).collectAsState(initial = emptyList())
 
     // La cercanía se calcula contra cada medidor individual, no contra el centroide de la MRU.
     // La selección manual desactiva el seguimiento automático hasta volver a pulsar GPS.
-    LaunchedEffect(operatorGps, allMeters, autoFollowGps) {
+    // El seguimiento GPS usa los resúmenes indexados de MRU; nunca carga el catastro completo en memoria.
+    LaunchedEffect(operatorGps, mruSummaries, autoFollowGps) {
         val here = operatorGps
         if (autoFollowGps && here != null) {
-            val nearestMeter = allMeters.asSequence()
-                .filter { it.mru.isNotBlank() && it.latitud != null && it.longitud != null &&
-                    it.latitud in -90.0..90.0 && it.longitud in -180.0..180.0 &&
-                    !(it.latitud == 0.0 && it.longitud == 0.0) }
-                .minByOrNull { meter -> RouteFileParser.distanceMeters(here.latitude, here.longitude, meter.latitud!!, meter.longitud!!) }
-            if (nearestMeter != null) {
-                selectedMru = nearestMeter.mru
-                selectedPorcion = nearestMeter.porcion
+            val nearest = mruSummaries.asSequence()
+                .filter { it.mru.isNotBlank() && it.latitud != null && it.longitud != null }
+                .minByOrNull { s -> RouteFileParser.distanceMeters(here.latitude, here.longitude, s.latitud!!, s.longitud!!) }
+            if (nearest != null) {
+                selectedMru = nearest.mru
             }
         }
     }
@@ -171,8 +171,12 @@ fun MedidoresApp() {
         if (uri != null) scope.launch {
             runCatching {
                 val importedCount = withContext(Dispatchers.IO) {
-                    RouteFileParser.parseUriBatches(context, uri, uri.lastPathSegment, batchSize = 400) { batch ->
-                        kotlinx.coroutines.runBlocking { dao.upsertMedidores(batch) }
+                    database.withTransaction {
+                        // Si el Excel falla a mitad de lectura, Room revierte y conserva el catastro anterior.
+                        dao.deleteAllMedidores()
+                        RouteFileParser.parseUriBatches(context, uri, uri.lastPathSegment, batchSize = 250) { batch ->
+                            kotlinx.coroutines.runBlocking { dao.upsertMedidores(batch) }
+                        }
                     }
                 }
                 selectedMru = ""
@@ -407,7 +411,7 @@ fun MedidoresApp() {
                     onSelectMru = { selectedMru = it; selectedPorcion = ""; autoFollowGps = false },
                     selectedPorcion = selectedPorcion,
                     onSelectPorcion = { selectedPorcion = it; autoFollowGps = false },
-                    allMetersForProximity = allMeters,
+                    portionChoices = porciones,
                     operatorGps = operatorGps,
                     radiusMeters = radiusMeters,
                     onRadiusChange = { radiusMeters = it },
