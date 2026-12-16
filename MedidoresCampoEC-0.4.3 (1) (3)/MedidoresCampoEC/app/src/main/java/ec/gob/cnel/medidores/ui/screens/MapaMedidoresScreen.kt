@@ -38,11 +38,11 @@ private const val MAP_URL = "https://download.mapsforge.org/maps/v5/south-americ
 @Composable
 fun MapaMedidoresScreen(
     meters: List<MedidorEntity>, mruSummaries: List<MruResumen>, selectedMru: String,
-    operatorGps: GpsPoint?, onReadMeter: (MedidorEntity) -> Unit, onRefreshGps: () -> Unit,
+    operatorGps: GpsPoint?, onReadMeter: (MedidorEntity) -> Unit, onRefreshGps: () -> Unit, onSelectMru: (String) -> Unit,
     isBatchRunning: Boolean, statusText: String,
 ) {
     val context = LocalContext.current
-    var selectedMrus by remember(selectedMru) { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
+    var selectedMrus by remember { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
     val visibleMeters = remember(meters, selectedMrus) { if (selectedMrus.isEmpty()) meters else meters.filter { it.mru in selectedMrus } }
     val file = remember { File(context.filesDir, "ecuador.map") }
     var ready by remember { mutableStateOf(file.exists() && file.length() > 1_000_000L) }
@@ -60,7 +60,7 @@ fun MapaMedidoresScreen(
         Text("● $green leídos     ● $red errores     ● $gray pendientes", style = MaterialTheme.typography.bodySmall)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(mruSummaries, key = { it.mru }) { item ->
-                FilterChip(selected = item.mru in selectedMrus, onClick = { selectedMrus = if (item.mru in selectedMrus) selectedMrus - item.mru else selectedMrus + item.mru }, label = { Text(item.mru) })
+                FilterChip(selected = item.mru in selectedMrus, onClick = { val next = if (item.mru in selectedMrus) selectedMrus - item.mru else selectedMrus + item.mru; selectedMrus = next; onSelectMru(next.firstOrNull().orEmpty()) }, label = { Text(item.mru) })
             }
         }
         Text(if (selectedMrus.isEmpty()) "Mostrando todas las MRU" else "MRU seleccionadas: ${selectedMrus.size}", style = MaterialTheme.typography.bodySmall)
