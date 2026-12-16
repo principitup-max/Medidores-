@@ -22,12 +22,12 @@ import kotlinx.coroutines.withContext
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
 import org.mapsforge.map.android.util.AndroidUtil
 import org.mapsforge.map.android.view.MapView
-import org.mapsforge.map.datastore.MapFile
+import org.mapsforge.map.reader.MapFile
 import org.mapsforge.map.layer.renderer.TileRendererLayer
 import org.mapsforge.map.layer.overlay.Marker
 import android.graphics.drawable.GradientDrawable
 import android.view.MotionEvent
-import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
+import org.mapsforge.map.rendertheme.InternalRenderTheme
 import org.mapsforge.core.model.LatLong
 import java.io.File
 import java.net.HttpURLConnection
@@ -118,7 +118,7 @@ fun MapaMedidoresScreen(
                     MapView(ctx).apply {
                         val cache = AndroidUtil.createTileCache(ctx, "mapcache", model.displayModel.tileSize, 1f, model.frameBufferModel.overdrawFactor)
                         val layer = TileRendererLayer(cache, MapFile(file), model.mapViewPosition, AndroidGraphicFactory.INSTANCE)
-                        layer.setXmlRenderTheme(MapsforgeThemes.MOTORIDER)
+                        layer.setXmlRenderTheme(InternalRenderTheme.DEFAULT)
                         layerManager.layers.add(layer)
                         fun markerBitmap(color: Int): org.mapsforge.core.graphics.Bitmap {
                             val drawable = GradientDrawable().apply {
