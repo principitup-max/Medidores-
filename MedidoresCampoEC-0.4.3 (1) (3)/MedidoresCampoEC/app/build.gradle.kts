@@ -63,7 +63,12 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
 
-    // Offline vector maps\n    implementation("org.mapsforge:mapsforge-map-android:0.21.0")\n    implementation("org.mapsforge:mapsforge-map:0.21.0")\n    implementation("org.mapsforge:mapsforge-themes:0.21.0")\n\n    // Coroutines
+    // Offline vector maps
+    implementation("org.mapsforge:mapsforge-map-android:0.21.0")
+    implementation("org.mapsforge:mapsforge-map:0.21.0")
+    implementation("org.mapsforge:mapsforge-themes:0.21.0")
+
+    // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // USB-serial (Sección 4)
