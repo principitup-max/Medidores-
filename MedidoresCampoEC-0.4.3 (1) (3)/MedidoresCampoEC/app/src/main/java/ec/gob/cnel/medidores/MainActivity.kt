@@ -146,7 +146,6 @@ fun MedidoresApp() {
     var selectedPorcion by remember { mutableStateOf("") }
     val routeMeters by dao.observeMedidoresPorMru(selectedMru).collectAsState(initial = emptyList())
     val allMeters by dao.observeMedidores().collectAsState(initial = emptyList())
-    val allMeters by dao.observeMedidores().collectAsState(initial = emptyList())
 
     // La cercanía se calcula contra cada medidor individual, no contra el centroide de la MRU.
     // La selección manual desactiva el seguimiento automático hasta volver a pulsar GPS.
@@ -444,7 +443,6 @@ fun MedidoresApp() {
                     isImporting = isImportingCatastro,
                     batchStatusText = batchStatusText,
                     onRefreshGps = { autoFollowGps = true; operatorGps = LocationHelper.getBestLastKnownLocation(context) },
-                    onSelectMru = { selectedMru = it; selectedPorcion = ""; autoFollowGps = false },
                     onImportExcelOrCsv = {
                         routeFileLauncher.launch(
                             arrayOf(
@@ -514,6 +512,7 @@ fun MedidoresApp() {
                     operatorGps = operatorGps,
                     onReadMeter = { startBatchRouteRead(listOf(it)) },
                     onRefreshGps = { autoFollowGps = true; operatorGps = LocationHelper.getBestLastKnownLocation(context) },
+                    onSelectMru = { selectedMru = it; selectedPorcion = ""; autoFollowGps = false },
                     isBatchRunning = isBatchRunning,
                     statusText = batchStatusText,
                 )
