@@ -23,6 +23,8 @@ import org.mapsforge.map.android.util.AndroidUtil
 import org.mapsforge.map.android.view.MapView
 import org.mapsforge.map.datastore.MapFile
 import org.mapsforge.map.layer.renderer.TileRendererLayer
+import org.mapsforge.map.layer.overlay.Marker
+import android.graphics.drawable.GradientDrawable
 import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
 import org.mapsforge.core.model.LatLong
 import java.io.File
@@ -115,6 +117,27 @@ fun MapaMedidoresScreen(
                         val layer = TileRendererLayer(cache, MapFile(file), model.mapViewPosition, AndroidGraphicFactory.INSTANCE)
                         layer.setXmlRenderTheme(MapsforgeThemes.MOTORIDER)
                         layerManager.layers.add(layer)
+                        fun markerBitmap(color: Int): org.mapsforge.core.graphics.Bitmap {
+                            val drawable = GradientDrawable().apply {
+                                shape = GradientDrawable.OVAL
+                                setColor(color)
+                                setStroke(3, android.graphics.Color.WHITE)
+                                setSize(24, 24)
+                                setBounds(0, 0, 24, 24)
+                            }
+                            return AndroidGraphicFactory.convertToBitmap(drawable)
+                        }
+                        val readIcon = markerBitmap(android.graphics.Color.rgb(35, 190, 105))
+                        val errorIcon = markerBitmap(android.graphics.Color.rgb(235, 65, 75))
+                        val pendingIcon = markerBitmap(android.graphics.Color.rgb(145, 155, 165))
+                        valid.forEach { meter ->
+                            val icon = when (meter.estadoLectura) {
+                                "LEIDO" -> readIcon
+                                "ERROR" -> errorIcon
+                                else -> pendingIcon
+                            }
+                            layerManager.layers.add(Marker(LatLong(meter.latitud!!, meter.longitud!!), icon, 0, 0))
+                        }
                         val center = operatorGps?.let { LatLong(it.latitude, it.longitude) } ?: valid.firstOrNull()?.let { LatLong(it.latitud!!, it.longitud!!) } ?: LatLong(0.0, -79.7)
                         setCenter(center); setZoomLevel(12.toByte())
                     }
