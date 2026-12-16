@@ -444,6 +444,7 @@ fun MedidoresApp() {
                     isImporting = isImportingCatastro,
                     batchStatusText = batchStatusText,
                     onRefreshGps = { autoFollowGps = true; operatorGps = LocationHelper.getBestLastKnownLocation(context) },
+                    onSelectMru = { selectedMru = it; selectedPorcion = ""; autoFollowGps = false },
                     onImportExcelOrCsv = {
                         routeFileLauncher.launch(
                             arrayOf(
