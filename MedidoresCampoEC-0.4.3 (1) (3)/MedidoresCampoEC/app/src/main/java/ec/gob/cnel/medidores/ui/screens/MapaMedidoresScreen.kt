@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -25,6 +26,7 @@ import org.mapsforge.map.datastore.MapFile
 import org.mapsforge.map.layer.renderer.TileRendererLayer
 import org.mapsforge.map.layer.overlay.Marker
 import android.graphics.drawable.GradientDrawable
+import android.view.MotionEvent
 import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
 import org.mapsforge.core.model.LatLong
 import java.io.File
@@ -108,6 +110,7 @@ fun MapaMedidoresScreen(
             }
         } else {
             Text("Mapa guardado · disponible sin conexión", color = Color(0xFF39C978), style = MaterialTheme.typography.bodySmall)
+            key(valid.map { it.numeroSerie to it.estadoLectura }) {
             AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 factory = { ctx ->
@@ -140,9 +143,24 @@ fun MapaMedidoresScreen(
                         }
                         val center = operatorGps?.let { LatLong(it.latitude, it.longitude) } ?: valid.firstOrNull()?.let { LatLong(it.latitud!!, it.longitud!!) } ?: LatLong(0.0, -79.7)
                         setCenter(center); setZoomLevel(12.toByte())
+                        setOnTouchListener { _, event ->
+                            if (event.action == MotionEvent.ACTION_UP) {
+                                val nearest = valid.mapNotNull { meter ->
+                                    val point = mapViewProjection.toPixels(LatLong(meter.latitud!!, meter.longitud!!))
+                                    point?.let {
+                                        val dx = it.x - event.x
+                                        val dy = it.y - event.y
+                                        meter to (dx * dx + dy * dy)
+                                    }
+                                }.minByOrNull { it.second }
+                                if (nearest != null && nearest.second < 900.0) chosen = nearest.first
+                            }
+                            false
+                        }
                     }
                 },
             )
+            }
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRefreshGps) { Text("Actualizar GPS") }
                 Text("Con coordenadas: ${valid.size}/${visibleMeters.size}", style = MaterialTheme.typography.bodySmall)
