@@ -55,7 +55,8 @@ import ec.gob.cnel.medidores.transport.UsbSerialTransport
 import ec.gob.cnel.medidores.domain.MeterSessionManager
 import ec.gob.cnel.medidores.ui.screens.AntenasScreen
 import ec.gob.cnel.medidores.ui.screens.DiagnosticoScreen
-import ec.gob.cnel.medidores.ui.screens.RutaMedidoresScreen\nimport ec.gob.cnel.medidores.ui.screens.MapaMedidoresScreen
+import ec.gob.cnel.medidores.ui.screens.RutaMedidoresScreen
+import ec.gob.cnel.medidores.ui.screens.MapaMedidoresScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -142,7 +143,8 @@ fun MedidoresApp() {
     val porciones by dao.observePorciones().collectAsState(initial = emptyList())
     var selectedMru by remember { mutableStateOf("") }
     var selectedPorcion by remember { mutableStateOf("") }
-    val routeMeters by dao.observeMedidoresPorMru(selectedMru).collectAsState(initial = emptyList())\n    val allMeters by dao.observeMedidores().collectAsState(initial = emptyList())
+    val routeMeters by dao.observeMedidoresPorMru(selectedMru).collectAsState(initial = emptyList())
+    val allMeters by dao.observeMedidores().collectAsState(initial = emptyList())
 
     // La cercanía se calcula contra cada medidor individual, no contra el centroide de la MRU.
     // La selección manual desactiva el seguimiento automático hasta volver a pulsar GPS.
