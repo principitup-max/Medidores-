@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,20 +38,28 @@ fun MapaMedidoresScreen(
     isBatchRunning: Boolean, statusText: String,
 ) {
     val context = LocalContext.current
+    var selectedMrus by remember(selectedMru) { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
+    val visibleMeters = remember(meters, selectedMrus) { if (selectedMrus.isEmpty()) meters else meters.filter { it.mru in selectedMrus } }
     val file = remember { File(context.filesDir, "ecuador.map") }
     var ready by remember { mutableStateOf(file.exists() && file.length() > 1_000_000L) }
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf<MedidorEntity?>(null) }
-    val valid = remember(meters) { meters.filter { m -> m.latitud != null && m.longitud != null && m.latitud in -90.0..90.0 && m.longitud in -180.0..180.0 && !(m.latitud == 0.0 && m.longitud == 0.0) } }
-    val green = meters.count { it.estadoLectura == "LEIDO" }
-    val red = meters.count { it.estadoLectura == "ERROR" }
-    val gray = meters.size - green - red
+    val valid = remember(visibleMeters) { visibleMeters.filter { m -> m.latitud != null && m.longitud != null && m.latitud in -90.0..90.0 && m.longitud in -180.0..180.0 && !(m.latitud == 0.0 && m.longitud == 0.0) } }
+    val green = visibleMeters.count { it.estadoLectura == "LEIDO" }
+    val red = visibleMeters.count { it.estadoLectura == "ERROR" }
+    val gray = visibleMeters.size - green - red
 
     Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("MAPA OFFLINE · ${if (selectedMru.isBlank()) "Todas las MRU" else "MRU $selectedMru"}", style = MaterialTheme.typography.titleMedium)
         Text("● $green leídos     ● $red errores     ● $gray pendientes", style = MaterialTheme.typography.bodySmall)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(mruSummaries, key = { it.mru }) { item ->
+                FilterChip(selected = item.mru in selectedMrus, onClick = { selectedMrus = if (item.mru in selectedMrus) selectedMrus - item.mru else selectedMrus + item.mru }, label = { Text(item.mru) })
+            }
+        }
+        Text(if (selectedMrus.isEmpty()) "Mostrando todas las MRU" else "MRU seleccionadas: ${selectedMrus.size}", style = MaterialTheme.typography.bodySmall)
         if (!ready) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -113,7 +122,7 @@ fun MapaMedidoresScreen(
             )
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRefreshGps) { Text("Actualizar GPS") }
-                Text("Con coordenadas: ${valid.size}/${meters.size}", style = MaterialTheme.typography.bodySmall)
+                Text("Con coordenadas: ${valid.size}/${visibleMeters.size}", style = MaterialTheme.typography.bodySmall)
             }
             Text("Medidores de esta selección · toca uno para leer", style = MaterialTheme.typography.titleSmall)
             LazyColumn(Modifier.heightIn(max = 210.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
