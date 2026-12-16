@@ -57,6 +57,7 @@ import ec.gob.cnel.medidores.ui.screens.AntenasScreen
 import ec.gob.cnel.medidores.ui.screens.DiagnosticoScreen
 import ec.gob.cnel.medidores.ui.screens.RutaMedidoresScreen
 import ec.gob.cnel.medidores.ui.screens.MapaMedidoresScreen
+import ec.gob.cnel.medidores.ui.screens.MapaMedidoresScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -144,6 +145,7 @@ fun MedidoresApp() {
     var selectedMru by remember { mutableStateOf("") }
     var selectedPorcion by remember { mutableStateOf("") }
     val routeMeters by dao.observeMedidoresPorMru(selectedMru).collectAsState(initial = emptyList())
+    val allMeters by dao.observeMedidores().collectAsState(initial = emptyList())
     val allMeters by dao.observeMedidores().collectAsState(initial = emptyList())
 
     // La cercanía se calcula contra cada medidor individual, no contra el centroide de la MRU.
@@ -396,11 +398,16 @@ fun MedidoresApp() {
                 )
                 NavigationBarItem(
                     selected = currentTab == 2, onClick = { currentTab = 2 },
-                    icon = { Icon(Icons.Default.Schedule, "Reloj") }, label = { Text("Reloj") },
+                    icon = { Icon(Icons.Default.Place, "Mapa") }, label = { Text("Mapa") },
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
                 )
                 NavigationBarItem(
                     selected = currentTab == 3, onClick = { currentTab = 3 },
+                    icon = { Icon(Icons.Default.Schedule, "Reloj") }, label = { Text("Reloj") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
+                )
+                NavigationBarItem(
+                    selected = currentTab == 4, onClick = { currentTab = 4 },
                     icon = { Icon(Icons.Default.Terminal, "HEX") }, label = { Text("HEX") },
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
                 )
@@ -499,8 +506,18 @@ fun MedidoresApp() {
                         }
                     },
                 )
-                2 -> ClockWritePlaceholder()
-                3 -> DiagnosticoScreen(
+                2 -> MapaMedidoresScreen(
+                    meters = allMeters,
+                    mruSummaries = mruSummaries,
+                    selectedMru = selectedMru,
+                    operatorGps = operatorGps,
+                    onReadMeter = { startBatchRouteRead(listOf(it)) },
+                    onRefreshGps = { autoFollowGps = true; operatorGps = LocationHelper.getBestLastKnownLocation(context) },
+                    isBatchRunning = isBatchRunning,
+                    statusText = batchStatusText,
+                )
+                3 -> ClockWritePlaceholder()
+                4 -> DiagnosticoScreen(
                     frames = hexFrames,
                     onClear = { hexFrames.clear() },
                     onExportPcap = { pcapExportLauncher.launch("medidores_ec_serial_${System.currentTimeMillis()}.pcap") },
