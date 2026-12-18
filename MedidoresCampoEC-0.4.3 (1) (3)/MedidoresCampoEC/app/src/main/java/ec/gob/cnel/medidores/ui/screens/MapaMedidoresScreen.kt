@@ -250,7 +250,7 @@ fun MapaMedidoresScreen(
                                     layerXY: org.mapsforge.core.model.Point,
                                     tapXY: org.mapsforge.core.model.Point,
                                 ): Boolean {
-                                    if (contains(layerXY, tapXY, map)) {
+                                    if (contains(layerXY, tapXY)) {
                                         state.onSelect?.invoke(meter)
                                         return true
                                     }
