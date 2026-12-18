@@ -157,6 +157,7 @@ class UsbSerialTransport(
         val activePort = port ?: throw IOException("Puerto USB-serial cerrado.")
         activePort.write(bytes, 3000)
         onFrame?.invoke("TX", bytes.copyOf())
+        Unit
     }
 
     override suspend fun read(timeoutMs: Long, maxBytes: Int): ByteArray =
