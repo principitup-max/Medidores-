@@ -1,6 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="ec.gob.cnel.prologa.READ_PERMISSION" />
-    <uses-permission android:name="ec.gob.cnel.prologa.WRITE_PERMISSION" />
     <application
         android:allowBackup="false"
         android:label="Medidores EC – Prologa"
