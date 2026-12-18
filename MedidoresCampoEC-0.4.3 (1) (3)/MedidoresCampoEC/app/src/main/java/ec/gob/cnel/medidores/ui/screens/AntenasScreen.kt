@@ -1,6 +1,7 @@
 package ec.gob.cnel.medidores.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -82,8 +83,15 @@ fun AntenasScreen(
             }
         } else {
             items(usbAdapters, key = { it.device.deviceId }) { adapter ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        if (adapter.hasPermission) onSelectUsb(adapter) else onRequestUsbPermission(adapter)
+                    },
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (adapter.device.deviceId == selectedDeviceId) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(adapter.chipsetLabel, style = MaterialTheme.typography.titleMedium)
                         Text("${adapter.deviceName} · VID ${adapter.vendorIdHex} / PID ${adapter.productIdHex}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         HorizontalDivider()
@@ -102,10 +110,13 @@ fun AntenasScreen(
                             },
                             color = MaterialTheme.colorScheme.primary,
                         )
-                        Button(
-                            onClick = { if (adapter.hasPermission) onSelectUsb(adapter) else onRequestUsbPermission(adapter) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(if (adapter.hasPermission) "Seleccionar antena" else "Autorizar USB") }
+                        Text(
+                            if (adapter.device.deviceId == selectedDeviceId && adapter.hasPermission) "Antena conectada · seleccionada"
+                            else if (adapter.hasPermission) "Toca esta antena para conectarla"
+                            else "Toca esta antena para autorizarla y conectarla",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
             }
