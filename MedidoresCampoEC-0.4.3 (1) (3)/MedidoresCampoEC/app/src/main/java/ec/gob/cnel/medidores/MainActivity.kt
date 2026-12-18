@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbManager
-import android.hardware.usb.UsbDeviceConnection
 import android.os.Build
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -64,8 +63,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.isActive
-import com.hoho.android.usbserial.driver.UsbSerialPort
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -123,7 +120,7 @@ fun MedidoresApp() {
         }.onFailure { batchStatusText = "Error exportando PCAP: ${it.message}" }
     }
     var activeJob by remember { mutableStateOf<Job?>(null) }
-    var hexMonitorJob by remember { mutableStateOf<Job?>(null) }
+    var hexMonitorEnabled by remember { mutableStateOf(false) }
     var hexMonitorStatus by remember { mutableStateOf("Monitor detenido · modo pasivo") }
     var pendingExportDay by remember { mutableStateOf<String?>(null) }
     var exportedDays by remember { mutableStateOf(setOf<String>()) }
@@ -276,71 +273,21 @@ fun MedidoresApp() {
     }
 
     fun stopHexMonitor() {
-        hexMonitorJob?.cancel()
-        hexMonitorJob = null
-        hexMonitorStatus = "Monitor detenido · modo pasivo"
+        hexMonitorEnabled = false
+        hexMonitorStatus = "Monitor detenido · la lectura USB sigue independiente"
     }
 
     fun startHexMonitor() {
-        if (hexMonitorJob?.isActive == true) return
         val adapter = selectedUsb
         if (adapter == null || !adapter.hasPermission || adapter.driver == null) {
             hexMonitorStatus = "Conecta y autoriza una antena USB en Antenas."
             return
         }
-        if (isBatchRunning) {
-            hexMonitorStatus = "Detén primero la lectura de ruta para liberar el puerto."
-            return
-        }
-        hexMonitorJob = scope.launch(Dispatchers.IO) {
-            var connection: UsbDeviceConnection? = null
-            var port: UsbSerialPort? = null
-            try {
-                val manager = context.getSystemService(Context.USB_SERVICE) as UsbManager
-                connection = manager.openDevice(adapter.device)
-                    ?: throw IllegalStateException("No se pudo abrir el dispositivo USB.")
-                val activePort = adapter.driver.ports.firstOrNull()
-                    ?: throw IllegalStateException("La antena no expone un puerto serial.")
-                port = activePort
-                activePort.open(connection)
-                activePort.setParameters(serialConfig.baudRate, serialConfig.dataBits, serialConfig.stopBits, serialConfig.parity)
-                activePort.dtr = serialConfig.dtr
-                activePort.rts = serialConfig.rts
-                withContext(Dispatchers.Main) {
-                    hexMonitorStatus = "RECIBIENDO · " + adapter.chipsetLabel + " · " + serialConfig.baudRate + " · RX pasivo"
-                    hexFrames.add(0, HexLogFrame("INFO", "", "", "Monitor RX abierto · VID " + adapter.vendorIdHex + " / PID " + adapter.productIdHex + " · " + adapter.manufacturerName + " · " + adapter.productName + " · " + adapter.driverName))
-                }
-                val buffer = ByteArray(4096)
-                while (isActive) {
-                    val count = activePort.read(buffer, 300)
-                    if (count > 0) {
-                        val bytes = buffer.copyOf(count)
-                        val hex = bytes.joinToString(" ") { "%02X".format(it) }
-                        val ascii = bytes.joinToString("") { b ->
-                            val value = b.toInt() and 0xFF
-                            if (value in 32..126) value.toChar().toString() else "."
-                        }
-                        withContext(Dispatchers.Main) {
-                            if (hexFrames.size >= 5000) hexFrames.removeAt(hexFrames.lastIndex)
-                            hexFrames.add(0, HexLogFrame("RX", hex, ascii, "Monitor pasivo · " + count + " bytes · " + adapter.chipsetLabel))
-                        }
-                    }
-                }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (error: Exception) {
-                withContext(Dispatchers.Main) {
-                    hexMonitorStatus = "Error HEX: " + (error.message ?: "comunicación USB")
-                    hexFrames.add(0, HexLogFrame("ERROR", "", "", hexMonitorStatus))
-                }
-            } finally {
-                runCatching { port?.close() }
-                runCatching { connection?.close() }
-                withContext(Dispatchers.Main) {
-                    if (hexMonitorStatus.startsWith("RECIBIENDO")) hexMonitorStatus = "Monitor detenido · modo pasivo"
-                }
-            }
-        }
+        hexMonitorEnabled = true
+        hexMonitorStatus = "CAPTURA ARMADA · inicia una lectura para registrar TX/RX reales · " +
+            adapter.chipsetLabel + " · " + serialConfig.baudRate + " 8N1"
+        hexFrames.add(0, HexLogFrame("INFO", "", "", "Captura HEX vinculada a la sesión USB de lectura · VID " +
+            adapter.vendorIdHex + " / PID " + adapter.productIdHex + " · " + adapter.driverName))
     }
     fun createTransport(): Transport {
         val adapter = selectedUsb ?: throw IllegalStateException(
@@ -350,7 +297,22 @@ fun MedidoresApp() {
             "El adaptador USB fue detectado, pero Android no encontró un controlador serial compatible.",
         )
         if (!adapter.hasPermission) throw IllegalStateException("Falta conceder permiso USB al adaptador.")
-        return Jn106Transport(UsbSerialTransport(context, driver))
+        return Jn106Transport(UsbSerialTransport(context, driver) { direction, bytes ->
+            if (hexMonitorEnabled) {
+                val snapshot = bytes.copyOf()
+                val hex = snapshot.joinToString(" ") { "%02X".format(it) }
+                val ascii = snapshot.joinToString("") { b ->
+                    val value = b.toInt() and 0xFF
+                    if (value in 32..126) value.toChar().toString() else "."
+                }
+                scope.launch(Dispatchers.Main) {
+                    if (hexMonitorEnabled) {
+                        if (hexFrames.size >= 5000) hexFrames.removeAt(hexFrames.lastIndex)
+                        hexFrames.add(0, HexLogFrame(direction, hex, ascii, "USB serial real · " + snapshot.size + " bytes"))
+                    }
+                }
+            }
+        })
     }
 
     fun startBatchRouteRead(targets: List<MedidorEntity>) {
@@ -431,7 +393,11 @@ fun MedidoresApp() {
                                     } else if (event.entry.obis == requestedObis) failed = true
                                 }
                                 is ReadSessionEvent.Failed -> failed = true
-                                is ReadSessionEvent.FrameLogged -> hexFrames.add(0, event.frame)
+                                is ReadSessionEvent.FrameLogged -> {
+                                    if (event.frame.direction != "TX" && event.frame.direction != "RX") {
+                                        hexFrames.add(0, event.frame)
+                                    }
+                                }
                                 else -> Unit
                             }
                         }
@@ -643,7 +609,7 @@ fun MedidoresApp() {
                     monitorStatus = hexMonitorStatus,
                     selectedAdapter = selectedUsb,
                     serialConfig = serialConfig,
-                    isMonitoring = hexMonitorJob?.isActive == true,
+                    isMonitoring = hexMonitorEnabled,
                     onStartMonitor = { startHexMonitor() },
                     onStopMonitor = { stopHexMonitor() },
                     onClear = { hexFrames.clear() },
