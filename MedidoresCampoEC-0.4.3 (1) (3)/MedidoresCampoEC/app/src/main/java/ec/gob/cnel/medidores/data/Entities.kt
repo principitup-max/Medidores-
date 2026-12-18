@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -17,7 +18,7 @@ import kotlinx.coroutines.flow.Flow
 data class AntenaEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val nombre: String,
-    val tipoTransporte: String, // USB_SERIAL | BLE_FE60 | BT_SPP | TCP_SIMULADOR
+    val tipoTransporte: String,
     val vidHex: String?,
     val pidHex: String?,
     val direccionMac: String?,
@@ -25,7 +26,15 @@ data class AntenaEntity(
     val ultimaConexionMs: Long,
 )
 
-@Entity(tableName = "medidores")
+@Entity(
+    tableName = "medidores",
+    indices = [
+        Index(value = ["mru"]),
+        Index(value = ["mru", "porcion"]),
+        Index(value = ["estadoLectura"]),
+        Index(value = ["latitud", "longitud"]),
+    ],
+)
 data class MedidorEntity(
     @PrimaryKey val numeroSerie: String,
     val marcaReferencia: String = "AUTO",
@@ -39,12 +48,19 @@ data class MedidorEntity(
     val porcion: String = "",
     val latitud: Double? = null,
     val longitud: Double? = null,
-    val estadoLectura: String = "PENDIENTE", // PENDIENTE | LEYENDO | LEIDO | ERROR
+    val estadoLectura: String = "PENDIENTE",
     val ultimoValorPrincipal: String = "",
     val ultimaLecturaMs: Long = 0L,
 )
 
-@Entity(tableName = "lecturas")
+@Entity(
+    tableName = "lecturas",
+    indices = [
+        Index(value = ["medidorSerie"]),
+        Index(value = ["jornadaFecha", "obis"]),
+        Index(value = ["timestampMs"]),
+    ],
+)
 data class LecturaEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val medidorSerie: String,
@@ -56,10 +72,6 @@ data class LecturaEntity(
     val jornadaFecha: String = "",
 )
 
-/**
- * Entidad reservada para Fase 3 (escritura controlada con respaldo, relectura y comparación).
- * En Fase 1 y 2 no se realizan operaciones de escritura.
- */
 @Entity(tableName = "escrituras")
 data class EscrituraEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -72,10 +84,13 @@ data class EscrituraEntity(
     val timestampMs: Long,
 )
 
-@Entity(tableName = "bitacora")
+@Entity(
+    tableName = "bitacora",
+    indices = [Index(value = ["timestampMs"])],
+)
 data class BitacoraEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val direccion: String, // TX | RX | INFO | ERROR
+    val direccion: String,
     val hex: String,
     val ascii: String,
     val detalle: String,
@@ -131,6 +146,21 @@ interface MedidorDao {
     @Query("SELECT * FROM medidores WHERE mru = :mru ORDER BY numeroSerie ASC")
     fun observeMedidoresPorMru(mru: String): Flow<List<MedidorEntity>>
 
+    @Query("SELECT * FROM medidores WHERE mru = :mru AND porcion = :porcion ORDER BY numeroSerie ASC")
+    fun observeMedidoresPorMruYPorcion(mru: String, porcion: String): Flow<List<MedidorEntity>>
+
+    @Query("SELECT * FROM medidores WHERE estadoLectura IN ('PENDIENTE', 'ERROR', 'LEYENDO') ORDER BY numeroSerie ASC")
+    fun observeMedidoresPendientesYError(): Flow<List<MedidorEntity>>
+
+    @Query("SELECT * FROM medidores WHERE mru = :mru AND estadoLectura IN ('PENDIENTE', 'ERROR', 'LEYENDO') ORDER BY numeroSerie ASC")
+    fun observePendientesYErrorPorMru(mru: String): Flow<List<MedidorEntity>>
+
+    @Query("SELECT COUNT(*) FROM medidores WHERE mru = :mru AND estadoLectura = 'PENDIENTE'")
+    fun observePendientesPorMru(mru: String): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM medidores WHERE mru = :mru AND estadoLectura = 'ERROR'")
+    fun observeErroresPorMru(mru: String): Flow<Int>
+
     @Insert
     suspend fun insertLectura(lectura: LecturaEntity)
 
@@ -179,7 +209,7 @@ interface MedidorDao {
         EscrituraEntity::class,
         BitacoraEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -189,8 +219,19 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
-        /** Migraciones explícitas. Cada cambio de esquema agrega una aquí. Nunca se borra la base en silencio. */
         private val MIGRATIONS: Array<Migration> = arrayOf(
+            object : Migration(6, 7) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_medidores_mru ON medidores(mru)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_medidores_mru_porcion ON medidores(mru, porcion)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_medidores_estadoLectura ON medidores(estadoLectura)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_medidores_latitud_longitud ON medidores(latitud, longitud)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_lecturas_medidorSerie ON lecturas(medidorSerie)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_lecturas_jornadaFecha_obis ON lecturas(jornadaFecha, obis)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_lecturas_timestampMs ON lecturas(timestampMs)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_bitacora_timestampMs ON bitacora(timestampMs)")
+                }
+            },
             object : Migration(5, 6) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE medidores ADD COLUMN porcion TEXT NOT NULL DEFAULT ''")
