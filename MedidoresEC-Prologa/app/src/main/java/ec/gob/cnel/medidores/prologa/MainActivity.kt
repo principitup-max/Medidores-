@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import android.content.Intent
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -164,9 +165,17 @@ class MainActivity : Activity() {
         })
         visible.forEach { m ->
             resultBox.addView(TextView(this).apply {
-                text = "${m.status} · ${m.serial}\nCuenta: ${m.account}   Marca: ${m.brand}   Modelo: ${m.model}\nCliente: ${m.customer}\nDirección: ${m.address}\nAnterior: ${m.previous}   Máxima: ${m.maximum}\nGPS: ${m.latitude}, ${m.longitude}\nID: ${m.rawId}"
+                text = "RF · Toca para leer | ${m.status} · ${m.serial}\nCuenta: ${m.account}   Marca: ${m.brand}   Modelo: ${m.model}\nCliente: ${m.customer}\nDirección: ${m.address}\nAnterior: ${m.previous}   Máxima: ${m.maximum}\nGPS: ${m.latitude}, ${m.longitude}\nID: ${m.rawId}"
                 textSize = 12f; setTextColor(0xff243b53.toInt()); setPadding(10, 10, 10, 10)
                 setBackgroundColor(if (m.status == "LEÍDO") 0xffe3fcef.toInt() else 0xfffff7e6.toInt())
+                setOnClickListener {
+                    startActivity(Intent(this@MainActivity, RfTestActivity::class.java).apply {
+                        putExtra("serial", m.serial)
+                        putExtra("brand", m.brand)
+                        putExtra("account", m.account)
+                        putExtra("mru", m.mru)
+                    })
+                }
             })
             resultBox.addView(View(this).apply { setBackgroundColor(0xffd9e2ec.toInt()) }, LinearLayout.LayoutParams(-1, 1))
         }
