@@ -80,32 +80,105 @@ fun MapaMedidoresScreen(
                     try {
                         withContext(Dispatchers.IO) {
                             val temp = File(context.filesDir, "ecuador.map.part")
-                            val conn = URL(MAP_URL).openConnection() as HttpURLConnection
-                            conn.connectTimeout = 20000
-                            conn.readTimeout = 60000
-                            try {
-                                conn.connect()
-                                check(conn.responseCode in 200..299) { "HTTP ${conn.responseCode}" }
-                                val total = conn.contentLengthLong
-                                conn.inputStream.buffered().use { input ->
-                                    temp.outputStream().buffered().use { output ->
-                                        val b = ByteArray(65536); var done = 0L
-                                        while (true) {
-                                            val n = input.read(b); if (n < 0) break
-                                            output.write(b, 0, n); done += n
-                                            if (total > 0) progress = (done * 100 / total).toInt().coerceIn(0, 99)
+                            val backup = File(context.filesDir, "ecuador.map.bak")
+                            var completed = false
+                            var lastError: Exception? = null
+
+                            // Reanuda desde el último byte guardado. Si el servidor no admite Range,
+                            // vuelve a iniciar de forma segura sin borrar el mapa operativo.
+                            for (attempt in 1..4) {
+                                var conn: HttpURLConnection? = null
+                                try {
+                                    val offset = temp.takeIf { it.exists() }?.length() ?: 0L
+                                    conn = (URL(MAP_URL).openConnection() as HttpURLConnection).apply {
+                                        connectTimeout = 20000
+                                        readTimeout = 90000
+                                        instanceFollowRedirects = true
+                                        setRequestProperty("Accept-Encoding", "identity")
+                                        if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
+                                    }
+                                    conn.connect()
+                                    val code = conn.responseCode
+                                    check(code == HttpURLConnection.HTTP_OK || code == HttpURLConnection.HTTP_PARTIAL) {
+                                        "Servidor HTTP $code"
+                                    }
+                                    val append = offset > 0L && code == HttpURLConnection.HTTP_PARTIAL
+                                    if (offset > 0L && !append) temp.delete()
+
+                                    val rangeTotal = Regex("/(\\d+)$")
+                                        .find(conn.getHeaderField("Content-Range").orEmpty())
+                                        ?.groupValues?.getOrNull(1)?.toLongOrNull()
+                                    val expectedTotal = rangeTotal ?: conn.contentLengthLong.let {
+                                        if (it > 0L) it + if (append) offset else 0L else -1L
+                                    }
+                                    var downloaded = if (append) offset else 0L
+                                    var lastUiUpdate = System.nanoTime()
+                                    var lastSpeedBytes = downloaded
+                                    var lastSpeedTime = lastUiUpdate
+                                    val buffer = ByteArray(256 * 1024)
+
+                                    conn.inputStream.buffered(256 * 1024).use { input ->
+                                        temp.outputStream(append).buffered(256 * 1024).use { output ->
+                                            while (true) {
+                                                val count = input.read(buffer)
+                                                if (count < 0) break
+                                                output.write(buffer, 0, count)
+                                                downloaded += count
+                                                val now = System.nanoTime()
+                                                if (now - lastUiUpdate >= 500_000_000L) {
+                                                    output.flush()
+                                                    val seconds = (now - lastSpeedTime) / 1_000_000_000.0
+                                                    val mbps = if (seconds > 0) ((downloaded - lastSpeedBytes) / seconds / 1024.0 / 1024.0) else 0.0
+                                                    val percent = if (expectedTotal > 0L) (downloaded * 100 / expectedTotal).toInt().coerceIn(0, 99) else 0
+                                                    progress = percent
+                                                    message = "${downloaded / 1024 / 1024} MB" +
+                                                        (if (expectedTotal > 0L) " / ${expectedTotal / 1024 / 1024} MB" else "") +
+                                                        " · ${"%.2f".format(java.util.Locale.US, mbps)} MB/s"
+                                                    lastUiUpdate = now
+                                                    lastSpeedTime = now
+                                                    lastSpeedBytes = downloaded
+                                                }
+                                            }
                                         }
                                     }
+                                    check(temp.length() > 1_000_000L) { "El servidor entregó un archivo incompleto" }
+                                    if (expectedTotal > 0L) {
+                                        check(temp.length() == expectedTotal) {
+                                            "Descarga incompleta: ${temp.length()} de $expectedTotal bytes. Se conservará para reanudar."
+                                        }
+                                    }
+
+                                    // Sustitución con respaldo: el mapa anterior solo se elimina
+                                    // después de confirmar que el nuevo archivo quedó en su lugar.
+                                    if (backup.exists()) backup.delete()
+                                    if (file.exists()) check(file.renameTo(backup)) { "No se pudo respaldar el mapa anterior" }
+                                    if (!temp.renameTo(file)) {
+                                        if (backup.exists()) backup.renameTo(file)
+                                        error("No se pudo instalar el mapa descargado")
+                                    }
+                                    backup.delete()
+                                    completed = true
+                                    break
+                                } catch (e: Exception) {
+                                    lastError = e
+                                    if (attempt < 4) {
+                                        message = "Conexión interrumpida; reanudando ($attempt/3)…"
+                                        Thread.sleep(attempt * 1000L)
+                                    }
+                                } finally {
+                                    conn?.disconnect()
                                 }
-                                check(temp.length() > 1_000_000L) { "Archivo incompleto" }
-                                if (file.exists()) file.delete()
-                                check(temp.renameTo(file)) { "No se pudo guardar el mapa" }
-                            } finally { conn.disconnect() }
+                            }
+                            check(completed) { lastError?.message ?: "No se pudo completar la descarga" }
                         }
-                        ready = true; progress = 100; message = "Mapa guardado"
+                        ready = true
+                        progress = 100
+                        message = "Mapa descargado y guardado"
                     } catch (e: Exception) {
-                        message = "Error de descarga: ${e.message}"; File(context.filesDir, "ecuador.map.part").delete()
-                    } finally { downloading = false }
+                        message = "Descarga pausada: ${e.message}. Pulsa reanudar para continuar."
+                    } finally {
+                        downloading = false
+                    }
                 }
             }
         } else {
