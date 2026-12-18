@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -17,10 +18,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import ec.gob.cnel.medidores.domain.HexLogFrame
+import ec.gob.cnel.medidores.transport.DetectedUsbAdapter
+import ec.gob.cnel.medidores.transport.SerialConfig
 
 @Composable
 fun DiagnosticoScreen(
     frames: List<HexLogFrame>,
+    monitorStatus: String,
+    selectedAdapter: DetectedUsbAdapter?,
+    serialConfig: SerialConfig,
+    isMonitoring: Boolean,
+    onStartMonitor: () -> Unit,
+    onStopMonitor: () -> Unit,
     onClear: () -> Unit,
     onExportPcap: () -> Unit,
 ) {
@@ -30,6 +39,21 @@ fun DiagnosticoScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("MONITOR USB · SOLO LECTURA", style = MaterialTheme.typography.titleMedium)
+                    Text(selectedAdapter?.let { it.chipsetLabel + " · VID " + it.vendorIdHex + " / PID " + it.productIdHex + " · " + it.driverName } ?: "No hay antena seleccionada. Conéctala desde Antenas.", style = MaterialTheme.typography.bodySmall)
+                    Text("Serial: " + serialConfig.baudRate + " · " + serialConfig.dataBits + " bits · " + serialConfig.stopBits + " stop", style = MaterialTheme.typography.bodySmall)
+                    Text(monitorStatus, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onStartMonitor, enabled = !isMonitoring && selectedAdapter?.hasPermission == true && selectedAdapter.driver != null) { Text("Iniciar RX") }
+                        OutlinedButton(onClick = onStopMonitor, enabled = isMonitoring) { Text("Detener") }
+                    }
+                    Text("No envía comandos. Los bytes recibidos se agregan a la bitácora y se incluyen en el PCAP al exportarlo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
