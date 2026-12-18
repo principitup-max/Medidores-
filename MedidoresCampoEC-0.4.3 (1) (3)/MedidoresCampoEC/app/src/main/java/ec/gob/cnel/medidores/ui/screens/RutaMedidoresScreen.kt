@@ -61,8 +61,10 @@ fun RutaMedidoresScreen(
     isBatchRunning: Boolean,
     isImporting: Boolean,
     batchStatusText: String,
+    activeSource: String,
     onRefreshGps: () -> Unit,
     onImportExcelOrCsv: () -> Unit,
+    onImportIsu: (String) -> Unit,
     onAddManualMeter: (numero: String, marca: String, lat: Double?, lon: Double?) -> Unit,
     onUpdateMeterBrand: (MedidorEntity, String) -> Unit,
     onReadSingleMeter: (MedidorEntity) -> Unit,
@@ -81,6 +83,30 @@ fun RutaMedidoresScreen(
     var deleteCandidate by remember { mutableStateOf<String?>(null) }
     var mruMenuExpanded by remember { mutableStateOf(false) }
     var porcionMenuExpanded by remember { mutableStateOf(false) }
+    var showIsuDialog by remember { mutableStateOf(false) }
+    var isuReaderCode by remember { mutableStateOf("") }
+
+    if (showIsuDialog) {
+        AlertDialog(
+            onDismissRequest = { showIsuDialog = false },
+            title = { Text("Importar asignación ISU") },
+            text = {
+                OutlinedTextField(
+                    value = isuReaderCode,
+                    onValueChange = { isuReaderCode = it.filter { ch -> ch.isLetterOrDigit() || ch.code == 45 || ch.code == 95 }.take(30) },
+                    label = { Text("Código del lector") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val code = isuReaderCode.trim()
+                    if (code.isNotBlank()) { onImportIsu(code); showIsuDialog = false }
+                }, enabled = isuReaderCode.isNotBlank()) { Text("Descargar") }
+            },
+            dismissButton = { TextButton(onClick = { showIsuDialog = false }) { Text("Cancelar") } },
+        )
+    }
 
     deleteCandidate?.let { day ->
         AlertDialog(
@@ -255,7 +281,14 @@ fun RutaMedidoresScreen(
                             enabled = !isBatchRunning && !isImporting,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text(if (isImporting) "Importando…" else "Importar Excel / CSV")
+                            Text("Importar Excel")
+                        }
+                        OutlinedButton(
+                            onClick = { isuReaderCode = ""; showIsuDialog = true },
+                            enabled = !isBatchRunning && !isImporting,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Importar ISU")
                         }
                         if (isBatchRunning) {
                             Button(onClick = onCancelBatch) {
