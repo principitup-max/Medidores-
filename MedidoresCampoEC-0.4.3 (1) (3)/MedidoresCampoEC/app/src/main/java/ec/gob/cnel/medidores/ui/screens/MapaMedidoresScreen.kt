@@ -26,6 +26,10 @@ import org.mapsforge.map.reader.MapFile
 import org.mapsforge.map.layer.renderer.TileRendererLayer
 import org.mapsforge.map.layer.overlay.Marker
 import android.graphics.drawable.GradientDrawable
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import kotlin.math.pow
 import android.view.MotionEvent
 import org.mapsforge.map.rendertheme.InternalRenderTheme
 import org.mapsforge.core.model.LatLong
@@ -36,19 +40,59 @@ import java.net.URL
 
 private const val MAP_URL = "https://download.mapsforge.org/maps/v5/south-america/ecuador.map"
 
+private class SelectionMapView(context: android.content.Context) : MapView(context) {
+    var selectionRect: RectF? = null
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(55, 40, 150, 255)
+        style = Paint.Style.FILL
+    }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(40, 150, 255)
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+    }
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        selectionRect?.let {
+            canvas.drawRect(it, fillPaint)
+            canvas.drawRect(it, borderPaint)
+        }
+    }
+}
+
 private class MapMarkerState {
     var metersRef: List<MedidorEntity>? = null
     var gps: GpsPoint? = null
     var onSelect: ((MedidorEntity) -> Unit)? = null
+    var selectableMeters: List<MedidorEntity> = emptyList()
+    var selectionMode: Boolean = false
+    var onTapGroup: ((List<MedidorEntity>) -> Unit)? = null
+    var onBoxGroup: ((List<MedidorEntity>) -> Unit)? = null
     val meterMarkers = mutableListOf<Marker>()
     var gpsMarker: Marker? = null
+}
+
+private fun mapScreenPoint(map: MapView, latitude: Double, longitude: Double): Pair<Double, Double> {
+    val zoom = map.model.mapViewPosition.zoomLevel.toInt().coerceAtLeast(0)
+    val world = map.model.displayModel.tileSize.toDouble() * 2.0.pow(zoom)
+    fun worldX(lon: Double) = (lon + 180.0) / 360.0 * world
+    fun worldY(lat: Double): Double {
+        val safe = lat.coerceIn(-85.05112878, 85.05112878)
+        val radians = Math.toRadians(safe)
+        return (1.0 - kotlin.math.ln(kotlin.math.tan(radians) + 1.0 / kotlin.math.cos(radians)) / Math.PI) / 2.0 * world
+    }
+    val center = map.model.mapViewPosition.center
+    return Pair(
+        map.width / 2.0 + worldX(longitude) - worldX(center.longitude),
+        map.height / 2.0 + worldY(latitude) - worldY(center.latitude)
+    )
 }
 
 @Composable
 fun MapaMedidoresScreen(
     meters: List<MedidorEntity>, mruSummaries: List<MruResumen>, selectedMru: String,
     operatorGps: GpsPoint?, onReadMeter: (MedidorEntity) -> Unit, onRefreshGps: () -> Unit, onSelectMru: (String) -> Unit,
-    isBatchRunning: Boolean, statusText: String,
+    isBatchRunning: Boolean, statusText: String, onReadMeters: (List<MedidorEntity>) -> Unit,
 ) {
     val context = LocalContext.current
     var selectedMrus by remember(selectedMru) { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
@@ -60,6 +104,9 @@ fun MapaMedidoresScreen(
     var progress by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf<MedidorEntity?>(null) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedMeterIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val selectedMeters = remember(valid, selectedMeterIds) { valid.filter { it.numeroSerie in selectedMeterIds } }
     val valid = remember(visibleMeters) { visibleMeters.filter { m -> m.latitud != null && m.longitud != null && m.latitud in -90.0..90.0 && m.longitud in -180.0..180.0 && !(m.latitud == 0.0 && m.longitud == 0.0) } }
     val green = scopedMeters.count { it.estadoLectura == "LEIDO" }
     val red = scopedMeters.count { it.estadoLectura == "ERROR" }
@@ -193,11 +240,26 @@ fun MapaMedidoresScreen(
             }
         } else {
             Text("Mapa guardado · disponible sin conexión", color = Color(0xFF39C978), style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                FilterChip(
+                    selected = selectionMode,
+                    onClick = { selectionMode = !selectionMode },
+                    label = { Text(if (selectionMode) "Modo selección activo" else "Seleccionar en mapa") },
+                )
+                OutlinedButton(onClick = { selectedMeterIds = emptySet() }, enabled = selectedMeterIds.isNotEmpty()) { Text("Limpiar") }
+                Button(
+                    onClick = { onReadMeters(selectedMeters); selectionMode = false },
+                    enabled = selectedMeters.isNotEmpty() && !isBatchRunning,
+                ) { Text("Leer (" + selectedMeters.size + ")") }
+            }
+            if (selectionMode) {
+                Text("Toca puntos para agregarlos o arrastra un cuadro sobre el sector. Se incluyen coordenadas repetidas.", style = MaterialTheme.typography.bodySmall)
+            }
             AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 factory = { ctx ->
                     AndroidGraphicFactory.createInstance(ctx.applicationContext)
-                    MapView(ctx).apply {
+                    SelectionMapView(ctx).apply {
                         val cache = AndroidUtil.createTileCache(ctx, "mapcache", model.displayModel.tileSize, 1f, model.frameBufferModel.overdrawFactor)
                         val layer = TileRendererLayer(cache, MapFile(file), model.mapViewPosition, AndroidGraphicFactory.INSTANCE)
                         layer.setXmlRenderTheme(InternalRenderTheme.DEFAULT)
@@ -207,12 +269,78 @@ fun MapaMedidoresScreen(
                             ?: LatLong(0.0, -79.7)
                         setCenter(center)
                         setZoomLevel(12.toByte())
-                        tag = mutableListOf<Marker>()
+                        tag = MapMarkerState()
                     }
                 },
                 update = { map ->
                     val state = (map.tag as? MapMarkerState) ?: MapMarkerState().also { map.tag = it }
                     state.onSelect = { meter -> chosen = meter }
+                    state.selectableMeters = valid
+                    state.selectionMode = selectionMode
+                    state.onTapGroup = { group ->
+                        val ids = group.map { it.numeroSerie }.toSet()
+                        selectedMeterIds = if (ids.all { it in selectedMeterIds }) selectedMeterIds - ids else selectedMeterIds + ids
+                    }
+                    state.onBoxGroup = { group -> selectedMeterIds = selectedMeterIds + group.map { it.numeroSerie } }
+                    if (map is SelectionMapView) {
+                        map.setOnTouchListener { _, event ->
+                            if (!state.selectionMode) {
+                                map.selectionRect = null
+                                return@setOnTouchListener false
+                            }
+                            when (event.actionMasked) {
+                                MotionEvent.ACTION_DOWN -> {
+                                    map.selectionRect = RectF(event.x, event.y, event.x, event.y)
+                                    true
+                                }
+                                MotionEvent.ACTION_MOVE -> {
+                                    map.selectionRect?.let { it.right = event.x; it.bottom = event.y }
+                                    map.invalidate()
+                                    true
+                                }
+                                MotionEvent.ACTION_UP -> {
+                                    val rect = map.selectionRect
+                                    if (rect != null) {
+                                        val left = minOf(rect.left, rect.right)
+                                        val right = maxOf(rect.left, rect.right)
+                                        val top = minOf(rect.top, rect.bottom)
+                                        val bottom = maxOf(rect.top, rect.bottom)
+                                        val dragged = (right - left) > 12f || (bottom - top) > 12f
+                                        if (dragged) {
+                                            val inside = state.selectableMeters.filter { meter ->
+                                                val point = mapScreenPoint(map, meter.latitud!!, meter.longitud!!)
+                                                point.first >= left && point.first <= right && point.second >= top && point.second <= bottom
+                                            }
+                                            state.onBoxGroup?.invoke(inside)
+                                        } else {
+                                            val nearest = state.selectableMeters.map { meter ->
+                                                val point = mapScreenPoint(map, meter.latitud!!, meter.longitud!!)
+                                                val dx = point.first - event.x
+                                                val dy = point.second - event.y
+                                                Pair(meter, dx * dx + dy * dy)
+                                            }.filter { it.second <= 42.0 * 42.0 }.minByOrNull { it.second }?.first
+                                            if (nearest != null) {
+                                                val group = state.selectableMeters.filter {
+                                                    kotlin.math.abs(it.latitud!! - nearest.latitud!!) < 0.0000001 &&
+                                                        kotlin.math.abs(it.longitud!! - nearest.longitud!!) < 0.0000001
+                                                }
+                                                state.onTapGroup?.invoke(group)
+                                            }
+                                        }
+                                    }
+                                    map.selectionRect = null
+                                    map.invalidate()
+                                    true
+                                }
+                                MotionEvent.ACTION_CANCEL -> {
+                                    map.selectionRect = null
+                                    map.invalidate()
+                                    true
+                                }
+                                else -> true
+                            }
+                        }
+                    }
                     var changed = false
 
                     // Los marcadores de medidores solo se reconstruyen cuando cambia la lista.
@@ -296,7 +424,7 @@ fun MapaMedidoresScreen(
             LazyColumn(Modifier.heightIn(max = 210.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 items(valid, key = { it.numeroSerie }) { m ->
                     val bg = when (m.estadoLectura) { "LEIDO" -> Color(0xFF1B6B43); "ERROR" -> Color(0xFF8B252B); else -> MaterialTheme.colorScheme.surfaceVariant }
-                    Row(Modifier.fillMaxWidth().background(bg, MaterialTheme.shapes.small).clickable { chosen = m }.padding(9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(Modifier.fillMaxWidth().background(if (m.numeroSerie in selectedMeterIds) Color(0xFF174D78) else bg, MaterialTheme.shapes.small).clickable { chosen = m }.padding(9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text(m.numeroSerie)
                             Text("${m.nombreCliente} · ${m.estadoLectura}", style = MaterialTheme.typography.bodySmall)
