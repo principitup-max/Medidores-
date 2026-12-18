@@ -50,7 +50,7 @@ class MainActivity : Activity() {
 
         val prologaPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "prologa"; visibility = View.GONE }
         prologaPanel.addView(section("Conexión Prologa · SAP OData"))
-        prologaUrl = addField(prologaPanel, "URL OData (incluye /ZMOB_GW_SRV)", "https://201.219.23.41:8211/sap/opu/odata/sap/ZMOB_GW_SRV/")
+        prologaUrl = addField(prologaPanel, "URL OData (incluye /ZMOB_GW_SRV)", "https://201.219.23.39:8200/sap/opu/odata/sap/ZMOB_GW_SRV/")
         sapClient = addField(prologaPanel, "SAP Client", "310")
         prologaUser = addField(prologaPanel, "Usuario / cédula", "")
         prologaPassword = addField(prologaPanel, "Contraseña Prologa", "").apply {
