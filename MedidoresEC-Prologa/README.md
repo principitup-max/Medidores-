@@ -1,41 +1,37 @@
 # Medidores EC – Prologa
 
-Aplicación complementaria e independiente para intercambiar información con Prologa mediante su ContentProvider Android.
+APK compañera independiente. No reemplaza ni modifica Medidores EC principal.
 
-## Separación del proyecto
+## Datos verificados directamente en el manifiesto del APK Prologa suministrado
 
-- Esta línea de trabajo vive en la rama `medidores-ec-prologa`.
-- La aplicación principal **Medidores EC** no se modifica.
-- No se alteran protocolos RF, perfiles de marcas, comunicación USB/serial ni la base de datos de la aplicación principal.
-- El objetivo es una APK compañera, con identificador de paquete propio, que pueda instalarse junto a la aplicación principal.
+- Clase provider: `crc643198726dbacae58b.ZprologaRFProvider`
+- Autoridad: `ec.gob.cnel.prologa.rfprovider`
+- URI de trabajo identificada: `content://ec.gob.cnel.prologa.rfprovider/zprologarf`
+- Permiso de lectura: `ec.gob.cnel.prologa.READ_PERMISSION`
+- Permiso de escritura: `ec.gob.cnel.prologa.WRITE_PERMISSION`
+- Provider declarado como exportado, con permisos diferenciados de lectura y escritura.
+- En esta primera versión solo se solicita permiso de lectura.
 
-## Integración detectada para investigar
+## Primera versión
 
-En el APK Prologa suministrado se encontró una clase asociada a:
+La pantalla consulta el ContentProvider y muestra nombres de columnas y cantidad de registros. No muestra valores de clientes, no escribe, no borra y no sincroniza datos.
 
+## Identificador propio
+
+`ec.gob.cnel.medidores.prologa`
+
+Se instala junto a la aplicación principal porque utiliza un applicationId distinto.
+
+## Compilación
+
+Desde esta carpeta:
+
+```bash
+gradle assembleDebug
 ```
-ec.gob.cnel.prologa.rfprovider.ZprologaRFProvider
-```
 
-La autoridad, rutas, permisos, columnas, operaciones admitidas y comportamiento real del proveedor todavía deben confirmarse leyendo el manifiesto y probando el ContentProvider en un dispositivo con Prologa instalado. No se debe escribir ni modificar información hasta validar el contrato del proveedor y contar con una copia/forma de recuperación.
+El APK se genera en `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Alcance inicial
+## Pendiente de prueba física
 
-1. Identificar package name, autoridad, permisos y configuración exportada del provider.
-2. Consultar metadatos del provider de forma no destructiva.
-3. Mostrar conexión/permiso/errores en una pantalla independiente.
-4. Leer registros de prueba sin duplicarlos ni modificar datos.
-5. Implementar escritura únicamente después de confirmar esquema, columnas y semántica.
-6. Mantener registro de operaciones y permitir desactivar la integración.
-
-## Reglas de seguridad
-
-- No copiar ni abrir directamente la base SQLite privada de Prologa.
-- Usar `ContentResolver` y las APIs públicas del provider.
-- No solicitar permisos innecesarios.
-- No ejecutar escrituras automáticas ni sincronizaciones masivas durante la fase de inspección.
-- No incluir datos personales o catastros reales en el repositorio.
-
-## Estado
-
-**Estructura de trabajo inicial.** La integración funcional y el APK aún no están implementados ni compilados. El siguiente paso técnico es decodificar el manifiesto de Prologa y verificar el contrato real del provider.
+La consulta real depende de que Prologa esté instalada y de cómo su implementación responda a la URI y al cursor en el dispositivo. El manifiesto confirma autoridad y permisos, pero no garantiza que el proveedor entregue filas en todos los estados. No se implementará escritura hasta validar el esquema y el comportamiento del provider.
