@@ -30,6 +30,7 @@ import android.view.MotionEvent
 import org.mapsforge.map.rendertheme.InternalRenderTheme
 import org.mapsforge.core.model.LatLong
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -42,8 +43,8 @@ fun MapaMedidoresScreen(
     isBatchRunning: Boolean, statusText: String,
 ) {
     val context = LocalContext.current
-    var selectedMrus by remember { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
-    val visibleMeters = remember(meters, selectedMrus) { if (selectedMrus.isEmpty()) meters else meters.filter { it.mru in selectedMrus } }
+    var selectedMrus by remember(selectedMru) { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
+    val visibleMeters = remember(meters, selectedMrus) { (if (selectedMrus.isEmpty()) meters else meters.filter { it.mru in selectedMrus }).filter { it.estadoLectura != "LEIDO" } }
     val file = remember { File(context.filesDir, "ecuador.map") }
     var ready by remember { mutableStateOf(file.exists() && file.length() > 1_000_000L) }
     var downloading by remember { mutableStateOf(false) }
@@ -118,7 +119,7 @@ fun MapaMedidoresScreen(
                                     val buffer = ByteArray(256 * 1024)
 
                                     conn.inputStream.buffered(256 * 1024).use { input ->
-                                        temp.outputStream(append).buffered(256 * 1024).use { output ->
+                                        FileOutputStream(temp, append).buffered(256 * 1024).use { output ->
                                             while (true) {
                                                 val count = input.read(buffer)
                                                 if (count < 0) break
@@ -183,7 +184,7 @@ fun MapaMedidoresScreen(
             }
         } else {
             Text("Mapa guardado · disponible sin conexión", color = Color(0xFF39C978), style = MaterialTheme.typography.bodySmall)
-            key(valid.map { it.numeroSerie to it.estadoLectura }) {
+            key(file.absolutePath) {
             AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 factory = { ctx ->
