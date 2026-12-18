@@ -96,11 +96,11 @@ object BrandClassifier {
     fun classifyLine(firstLine: String): BrandResult {
         val line = firstLine.trim()
         return when {
-            line.startsWith("/JNM") -> {
+            line.startsWith("/JNM", ignoreCase = true) -> {
                 val isJiananJnm109 = line.contains("JN109", ignoreCase = true)
                 BrandResult(
                     brand = if (isJiananJnm109) Brand.JIANAN else Brand.NINGBO,
-                    jnmSubtype = parseJnmSubtype(line.removePrefix("/JNM")),
+                    jnmSubtype = parseJnmSubtype(line.substring(4)),
                     note = if (isJiananJnm109) {
                         "Familia JN109/JNZN observada en captura real; usa perfil JIANAN."
                     } else {
@@ -108,19 +108,19 @@ object BrandClassifier {
                     },
                 )
             }
-            line.startsWith("/XLE") -> BrandResult(
+            line.startsWith("/XLE", ignoreCase = true) -> BrandResult(
                 brand = Brand.XLE,
                 note = "Prefijo /XLE confirmado en código y traza real (/XLE5DDS311-7V4.1).",
             )
-            line.startsWith("/SUN") -> BrandResult(
+            line.startsWith("/SUN", ignoreCase = true) -> BrandResult(
                 brand = Brand.SUNRISE,
                 note = "Prefijo /SUN confirmado en código NBJN.",
             )
-            line.startsWith("/WSE") -> BrandResult(
+            line.startsWith("/WSE", ignoreCase = true) -> BrandResult(
                 brand = Brand.WASION,
                 note = "Prefijo /WSE confirmado en código NBJN.",
             )
-            line.startsWith("/AUX") -> BrandResult(
+            line.startsWith("/AUX", ignoreCase = true) -> BrandResult(
                 brand = Brand.SANXING,
                 note = "Prefijo /AUX [Indicio]: pendiente verificar con medidor SANXING físico.",
             )
