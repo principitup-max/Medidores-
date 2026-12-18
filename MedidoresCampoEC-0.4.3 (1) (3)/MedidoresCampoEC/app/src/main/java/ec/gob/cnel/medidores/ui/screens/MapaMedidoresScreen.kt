@@ -36,6 +36,14 @@ import java.net.URL
 
 private const val MAP_URL = "https://download.mapsforge.org/maps/v5/south-america/ecuador.map"
 
+private class MapMarkerState {
+    var metersRef: List<MedidorEntity>? = null
+    var gps: GpsPoint? = null
+    var onSelect: ((MedidorEntity) -> Unit)? = null
+    val meterMarkers = mutableListOf<Marker>()
+    var gpsMarker: Marker? = null
+}
+
 @Composable
 fun MapaMedidoresScreen(
     meters: List<MedidorEntity>, mruSummaries: List<MruResumen>, selectedMru: String,
@@ -45,7 +53,7 @@ fun MapaMedidoresScreen(
     val context = LocalContext.current
     var selectedMrus by remember(selectedMru) { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
     val scopedMeters = remember(meters, selectedMrus) { if (selectedMrus.isEmpty()) meters else meters.filter { it.mru in selectedMrus } }
-    val visibleMeters = remember(scopedMeters) { scopedMeters.filter { it.estadoLectura != "LEIDO" } }
+    val visibleMeters = remember(scopedMeters) { scopedMeters }
     val file = remember { File(context.filesDir, "ecuador.map") }
     var ready by remember { mutableStateOf(file.exists() && file.length() > 1_000_000L) }
     var downloading by remember { mutableStateOf(false) }
@@ -203,56 +211,81 @@ fun MapaMedidoresScreen(
                     }
                 },
                 update = { map ->
-                    @Suppress("UNCHECKED_CAST")
-                    val oldMarkers = (map.tag as? MutableList<Marker>) ?: mutableListOf<Marker>().also { map.tag = it }
-                    oldMarkers.forEach { map.layerManager.layers.remove(it) }
-                    oldMarkers.clear()
+                    val state = (map.tag as? MapMarkerState) ?: MapMarkerState().also { map.tag = it }
+                    state.onSelect = { meter -> chosen = meter }
+                    var changed = false
 
-                    fun markerBitmap(color: Int, size: Int = 24): org.mapsforge.core.graphics.Bitmap {
-                        val drawable = GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(color)
-                            setStroke(3, android.graphics.Color.WHITE)
-                            setSize(size, size)
-                            setBounds(0, 0, size, size)
+                    // Los marcadores de medidores solo se reconstruyen cuando cambia la lista.
+                    // Una recomposición por selección/GPS ya no vuelve a dibujar miles de puntos.
+                    if (state.metersRef !== valid) {
+                        state.meterMarkers.forEach { map.layerManager.layers.remove(it) }
+                        state.meterMarkers.clear()
+
+                        fun markerBitmap(color: Int, size: Int = 24): org.mapsforge.core.graphics.Bitmap {
+                            val drawable = GradientDrawable().apply {
+                                shape = GradientDrawable.OVAL
+                                setColor(color)
+                                setStroke(3, android.graphics.Color.WHITE)
+                                setSize(size, size)
+                                setBounds(0, 0, size, size)
+                            }
+                            return AndroidGraphicFactory.convertToBitmap(drawable)
                         }
-                        return AndroidGraphicFactory.convertToBitmap(drawable)
-                    }
-                    val errorIcon = markerBitmap(android.graphics.Color.rgb(235, 65, 75))
-                    val pendingIcon = markerBitmap(android.graphics.Color.rgb(145, 155, 165))
-                    valid.forEach { meter ->
-                        val icon = when (meter.estadoLectura) {
-                            "ERROR" -> errorIcon
-                            else -> pendingIcon
-                        }
-                        val marker = Marker(LatLong(meter.latitud!!, meter.longitud!!), icon, 0, 0)
-                        map.layerManager.layers.add(marker)
-                        oldMarkers.add(marker)
-                    }
-                    operatorGps?.let { gps ->
-                        val gpsMarker = Marker(
-                            LatLong(gps.latitude, gps.longitude),
-                            markerBitmap(android.graphics.Color.rgb(45, 135, 255), 30),
-                            0, 0,
-                        )
-                        map.layerManager.layers.add(gpsMarker)
-                        oldMarkers.add(gpsMarker)
-                    }
-                    map.setOnTouchListener { _, event ->
-                        if (event.action == MotionEvent.ACTION_UP) {
-                            val nearest = valid.mapNotNull { meter ->
-                                val point = map.mapViewProjection.toPixels(LatLong(meter.latitud!!, meter.longitud!!))
-                                point?.let {
-                                    val dx = it.x - event.x
-                                    val dy = it.y - event.y
-                                    meter to (dx * dx + dy * dy)
+
+                        val errorIcon = markerBitmap(android.graphics.Color.rgb(235, 65, 75))
+                        val pendingIcon = markerBitmap(android.graphics.Color.rgb(145, 155, 165))
+                        val readIcon = markerBitmap(android.graphics.Color.rgb(45, 190, 110))
+
+                        valid.forEach { meter ->
+                            val icon = when (meter.estadoLectura) {
+                                "LEIDO" -> readIcon
+                                "ERROR" -> errorIcon
+                                else -> pendingIcon
+                            }
+                            val marker = object : Marker(
+                                LatLong(meter.latitud!!, meter.longitud!!), icon, 0, 0
+                            ) {
+                                override fun onTap(
+                                    tapLatLong: LatLong,
+                                    layerXY: org.mapsforge.core.model.Point,
+                                    tapXY: org.mapsforge.core.model.Point,
+                                ): Boolean {
+                                    if (contains(layerXY, tapXY, map)) {
+                                        state.onSelect?.invoke(meter)
+                                        return true
+                                    }
+                                    return false
                                 }
-                            }.minByOrNull { it.second }
-                            if (nearest != null && nearest.second < 900.0) chosen = nearest.first
+                            }
+                            map.layerManager.layers.add(marker)
+                            state.meterMarkers.add(marker)
                         }
-                        false
+                        state.metersRef = valid
+                        changed = true
                     }
-                    map.invalidate()
+
+                    // El punto GPS se actualiza de forma independiente de los medidores.
+                    if (state.gps != operatorGps) {
+                        state.gpsMarker?.let { map.layerManager.layers.remove(it) }
+                        state.gpsMarker = null
+                        operatorGps?.let { gps ->
+                            val drawable = GradientDrawable().apply {
+                                shape = GradientDrawable.OVAL
+                                setColor(android.graphics.Color.rgb(45, 135, 255))
+                                setStroke(4, android.graphics.Color.WHITE)
+                                setSize(30, 30)
+                                setBounds(0, 0, 30, 30)
+                            }
+                            val icon = AndroidGraphicFactory.convertToBitmap(drawable)
+                            val marker = Marker(LatLong(gps.latitude, gps.longitude), icon, 0, 0)
+                            map.layerManager.layers.add(marker)
+                            state.gpsMarker = marker
+                        }
+                        state.gps = operatorGps
+                        changed = true
+                    }
+
+                    if (changed) map.layerManager.redrawLayers()
                 },
             )
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
