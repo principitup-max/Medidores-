@@ -299,19 +299,20 @@ fun MedidoresApp() {
                 val manager = context.getSystemService(Context.USB_SERVICE) as UsbManager
                 connection = manager.openDevice(adapter.device)
                     ?: throw IllegalStateException("No se pudo abrir el dispositivo USB.")
-                port = adapter.driver.ports.firstOrNull()
+                val activePort = adapter.driver.ports.firstOrNull()
                     ?: throw IllegalStateException("La antena no expone un puerto serial.")
-                port.open(connection)
-                port.setParameters(serialConfig.baudRate, serialConfig.dataBits, serialConfig.stopBits, serialConfig.parity)
-                port.dtr = serialConfig.dtr
-                port.rts = serialConfig.rts
+                port = activePort
+                activePort.open(connection)
+                activePort.setParameters(serialConfig.baudRate, serialConfig.dataBits, serialConfig.stopBits, serialConfig.parity)
+                activePort.dtr = serialConfig.dtr
+                activePort.rts = serialConfig.rts
                 withContext(Dispatchers.Main) {
                     hexMonitorStatus = "RECIBIENDO · " + adapter.chipsetLabel + " · " + serialConfig.baudRate + " · RX pasivo"
                     hexFrames.add(0, HexLogFrame("INFO", "", "", "Monitor RX abierto · VID " + adapter.vendorIdHex + " / PID " + adapter.productIdHex + " · " + adapter.manufacturerName + " · " + adapter.productName + " · " + adapter.driverName))
                 }
                 val buffer = ByteArray(4096)
                 while (isActive) {
-                    val count = port.read(buffer, 300)
+                    val count = activePort.read(buffer, 300)
                     if (count > 0) {
                         val bytes = buffer.copyOf(count)
                         val hex = bytes.joinToString(" ") { "%02X".format(it) }
