@@ -122,9 +122,6 @@ fun MedidoresApp() {
         }.onFailure { batchStatusText = "Error exportando PCAP: ${it.message}" }
     }
     var activeJob by remember { mutableStateOf<Job?>(null) }
-    var hexMonitorEnabled by remember { mutableStateOf(false) }
-    var hexMonitorJob by remember { mutableStateOf<Job?>(null) }
-    var hexMonitorStatus by remember { mutableStateOf("Monitor detenido · modo pasivo") }
     var pendingExportDay by remember { mutableStateOf<String?>(null) }
     var exportedDays by remember { mutableStateOf(setOf<String>()) }
     val jornadas by dao.observeJornadas().collectAsState(initial = emptyList())
@@ -306,64 +303,6 @@ fun MedidoresApp() {
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
-    fun stopHexMonitor() {
-        hexMonitorEnabled = false
-        hexMonitorJob?.cancel()
-        hexMonitorJob = null
-        hexMonitorStatus = "Deteniendo monitor RX…"
-    }
-
-    fun startHexMonitor() {
-        val adapter = selectedUsb
-        val driver = adapter?.driver
-        if (adapter == null || !adapter.hasPermission || driver == null) {
-            hexMonitorStatus = "Conecta y autoriza una antena USB en Antenas."
-            return
-        }
-        if (isBatchRunning) {
-            hexMonitorStatus = "Detén primero la lectura del medidor; el puerto USB solo admite un propietario."
-            return
-        }
-        hexMonitorJob?.cancel()
-        hexMonitorEnabled = true
-        hexMonitorStatus = "Abriendo RX · " + adapter.chipsetLabel + " · " + serialConfig.baudRate + " 8N1"
-        hexFrames.add(0, HexLogFrame("INFO", "", "", "Monitor RX directo · VID " +
-            adapter.vendorIdHex + " / PID " + adapter.productIdHex + " · " + adapter.driverName))
-        hexMonitorJob = scope.launch {
-            val monitorTransport = UsbSerialTransport(context, driver)
-            try {
-                monitorTransport.open(serialConfig)
-                hexMonitorStatus = "RX ACTIVO · escuchando bytes del adaptador · " +
-                    adapter.chipsetLabel + " · " + serialConfig.baudRate + " 8N1"
-                while (isActive && hexMonitorEnabled) {
-                    val received = monitorTransport.read(timeoutMs = 250L, maxBytes = 4096)
-                    if (received.isNotEmpty()) {
-                        val hex = received.joinToString(" ") { "%02X".format(it) }
-                        val ascii = received.joinToString("") { byte ->
-                            val value = byte.toInt() and 0xFF
-                            if (value in 32..126) value.toChar().toString() else "."
-                        }
-                        if (hexFrames.size >= 5000) hexFrames.removeAt(hexFrames.lastIndex)
-                        hexFrames.add(0, HexLogFrame("RX", hex, ascii,
-                            "RX USB real · ${received.size} bytes"))
-                        hexMonitorStatus = "RX ACTIVO · ${received.size} bytes recibidos"
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                hexMonitorStatus = "Error RX: ${error.message ?: "fallo USB"}"
-                hexFrames.add(0, HexLogFrame("ERROR", "", "", hexMonitorStatus))
-            } finally {
-                runCatching { monitorTransport.close() }
-                hexMonitorEnabled = false
-                hexMonitorJob = null
-                if (!hexMonitorStatus.startsWith("Error RX:")) {
-                    hexMonitorStatus = "Monitor RX detenido · puerto USB liberado"
-                }
-            }
-        }
-    }
     fun createTransport(): Transport {
         val adapter = selectedUsb ?: throw IllegalStateException(
             "Conecta y selecciona la antena USB OTG antes de iniciar la lectura.",
@@ -388,11 +327,6 @@ fun MedidoresApp() {
 
     fun startBatchRouteRead(targets: List<MedidorEntity>) {
         if (targets.isEmpty() || isBatchRunning) return
-        if (hexMonitorEnabled) {
-            batchStatusText = "Detén el monitor RX antes de iniciar una lectura; ambos necesitan el mismo puerto USB."
-            currentTab = 4
-            return
-        }
         if (selectedUsb?.hasPermission != true || selectedUsb?.driver == null) {
             batchStatusText = "Primero conecta y selecciona la antena USB OTG en Antenas."
             currentTab = 0
@@ -693,12 +627,6 @@ fun MedidoresApp() {
                 3 -> ClockWritePlaceholder()
                 4 -> DiagnosticoScreen(
                     frames = hexFrames,
-                    monitorStatus = hexMonitorStatus,
-                    selectedAdapter = selectedUsb,
-                    serialConfig = serialConfig,
-                    isMonitoring = hexMonitorEnabled,
-                    onStartMonitor = { startHexMonitor() },
-                    onStopMonitor = { stopHexMonitor() },
                     onClear = { hexFrames.clear() },
                     onExportPcap = { pcapExportLauncher.launch("medidores_ec_serial_${System.currentTimeMillis()}.pcap") },
                 )
