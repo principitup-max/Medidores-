@@ -123,16 +123,16 @@ object IntegrationClients {
                 for (i in 0 until items.length()) {
                     val item = items.optJSONObject(i) ?: continue
                     val stamp = item.optString("ReadingStamp")
-                    val isRead = stamp.isNotBlank() && stamp != "null"
+                    val isRead = (stamp.isNotBlank() && stamp != "null") || item.optInt("IsRead", 0) == 1
                     routeMeters.add(MeterRow("PROLOGA", mru,
-                        item.optString("AccountNumber", order.optString("AccountNumber")),
+                        order.optString("Installation", item.optString("AccountNumber")),
                         item.optString("SerialNumber", item.optString("MeterSerialNumber")),
-                        item.optString("Manufacturer", item.optString("Brand")),
-                        item.optString("MeterType", item.optString("Model")),
-                        order.optString("CustomerName", order.optString("Name")),
-                        addressObj.optString("Street", addressObj.optString("Address")),
-                        addressObj.optString("Latitude"), addressObj.optString("Longitude"),
-                        item.optString("PreviousReading"), item.optString("MaximumReading"),
+                        item.optString("Brand"),
+                        item.optString("Model"),
+                        (addressObj.optString("NameFirst") + " " + addressObj.optString("NameLast")).trim(),
+                        (addressObj.optString("Street") + " " + addressObj.optString("HouseNum")).trim(),
+                        addressObj.optString("Latitude", order.optString("Latitude")), addressObj.optString("Longitude", order.optString("Longitude")),
+                        item.optString("ExpectedReading"), item.optString("UpperRange"),
                         if (isRead) "LEÍDO" else "PENDIENTE", item.optString("OrderItemID")))
                 }
             }
