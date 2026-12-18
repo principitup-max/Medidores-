@@ -73,7 +73,7 @@ class MainActivity : Activity() {
 
     private fun addField(parent: LinearLayout, label: String, value: String): EditText {
         parent.addView(TextView(this).apply { text = label; textSize = 12f; setTextColor(0xff52606d.toInt()); setPadding(0, 6, 0, 0) })
-        val e = EditText(this).apply { setText(value); textSize = 14f; singleLine = true; setPadding(12, 4, 12, 4) }
+        val e = EditText(this).apply { setText(value); textSize = 14f; setSingleLine(true); setPadding(12, 4, 12, 4) }
         parent.addView(e)
         return e
     }
