@@ -9,6 +9,12 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 
 data class MeterRow(
     val source: String, val mru: String, val account: String, val serial: String,
@@ -23,6 +29,20 @@ object IntegrationClients {
     private fun request(url: String, method: String = "GET", body: String? = null,
                         headers: Map<String, String> = emptyMap(), timeout: Int = 45000): String {
         val c = URL(url).openConnection() as HttpURLConnection
+        // El visor oficial trae DISABLE_SERVERCERTIFICATE_CHECK=true en config.ini.
+        // Aplicamos esa misma compatibilidad únicamente a las conexiones Prologa,
+        // sin modificar la validación TLS de ISU ni del resto de la aplicación.
+        if (c is HttpsURLConnection && url.contains("/sap/opu/odata/sap/ZMOB_GW_SRV", ignoreCase = true)) {
+            val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+                override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
+                override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
+            })
+            val ssl = SSLContext.getInstance("TLS")
+            ssl.init(null, trustAll, SecureRandom())
+            c.sslSocketFactory = ssl.socketFactory
+            c.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+        }
         c.requestMethod = method
         c.connectTimeout = timeout
         c.readTimeout = timeout
