@@ -28,6 +28,7 @@ data class AntenaEntity(
 
 @Entity(
     tableName = "medidores",
+    primaryKeys = ["numeroSerie", "origen"],
     indices = [
         Index(value = ["mru"]),
         Index(value = ["mru", "porcion"]),
@@ -36,7 +37,7 @@ data class AntenaEntity(
     ],
 )
 data class MedidorEntity(
-    @PrimaryKey val numeroSerie: String,
+    val numeroSerie: String,
     val marcaReferencia: String = "AUTO",
     val marcaDetectada: String = "",
     val prefijoIdentificacion: String = "",
@@ -235,7 +236,14 @@ abstract class AppDatabase : RoomDatabase() {
         private val MIGRATIONS: Array<Migration> = arrayOf(
             object : Migration(7, 8) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                    db.execSQL("ALTER TABLE medidores ADD COLUMN origen TEXT NOT NULL DEFAULT 'EXCEL'")
+                    db.execSQL("CREATE TABLE medidores_new (numeroSerie TEXT NOT NULL, marcaReferencia TEXT NOT NULL, marcaDetectada TEXT NOT NULL, prefijoIdentificacion TEXT NOT NULL, subtipoJnm TEXT, cuenta TEXT NOT NULL, nombreCliente TEXT NOT NULL, direccionServicio TEXT NOT NULL, mru TEXT NOT NULL, porcion TEXT NOT NULL, origen TEXT NOT NULL DEFAULT 'EXCEL', latitud REAL, longitud REAL, estadoLectura TEXT NOT NULL, ultimoValorPrincipal TEXT NOT NULL, ultimaLecturaMs INTEGER NOT NULL, PRIMARY KEY(numeroSerie, origen))")
+                    db.execSQL("INSERT INTO medidores_new (numeroSerie, marcaReferencia, marcaDetectada, prefijoIdentificacion, subtipoJnm, cuenta, nombreCliente, direccionServicio, mru, porcion, origen, latitud, longitud, estadoLectura, ultimoValorPrincipal, ultimaLecturaMs) SELECT numeroSerie, marcaReferencia, marcaDetectada, prefijoIdentificacion, subtipoJnm, cuenta, nombreCliente, direccionServicio, mru, porcion, 'EXCEL', latitud, longitud, estadoLectura, ultimoValorPrincipal, ultimaLecturaMs FROM medidores")
+                    db.execSQL("DROP TABLE medidores")
+                    db.execSQL("ALTER TABLE medidores_new RENAME TO medidores")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_medidores_mru ON medidores(mru)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_medidores_mru_porcion ON medidores(mru, porcion)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_medidores_estadoLectura ON medidores(estadoLectura)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_medidores_latitud_longitud ON medidores(latitud, longitud)")
                     db.execSQL("CREATE INDEX IF NOT EXISTS index_medidores_origen_mru ON medidores(origen, mru)")
                 }
             },
