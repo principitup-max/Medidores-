@@ -80,6 +80,7 @@ fun RutaMedidoresScreen(
 ) {
     var manualNumero by remember { mutableStateOf("") }
     var manualMarca by remember { mutableStateOf("AUTO") }
+    var manualBrandMenuExpanded by remember { mutableStateOf(false) }
     var manualLat by remember { mutableStateOf("") }
     var manualLon by remember { mutableStateOf("") }
     var deleteCandidate by remember { mutableStateOf<String?>(null) }
@@ -124,13 +125,8 @@ fun RutaMedidoresScreen(
         )
     }
 
-    // Las marcas disponibles salen de los registros realmente importados.
-    // No se mantiene un catálogo inventado ni se agregan fabricantes ajenos a los datos.
-    val brandChoices = remember(meters) {
-        (listOf("AUTO") + meters.mapNotNull { meter ->
-            meter.marcaReferencia.trim().takeIf { it.isNotBlank() && !it.equals("AUTO", ignoreCase = true) }
-        }.distinctBy { it.uppercase() }.sortedBy { it.uppercase() })
-    }
+    // Familias con perfil de lectura implementado; no depender de las marcas presentes en Excel/ISU.
+    val brandChoices = listOf("AUTO", "STAR", "STAR34", "NINGBO", "JIANAN", "SANXING", "WASION", "XLE", "SUNRISE")
 
     val visibleMeters = remember(meters, selectedPorcion) { if (selectedPorcion.isBlank()) meters else meters.filter { it.porcion.trim() == selectedPorcion } }
 
@@ -371,14 +367,26 @@ fun RutaMedidoresScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text("Marca de referencia (escribe la marca del medidor):", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(
-                        value = manualMarca,
-                        onValueChange = { manualMarca = it.uppercase() },
-                        label = { Text("Marca") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Text("Selecciona el protocolo / marca del medidor:", style = MaterialTheme.typography.bodySmall)
+                    androidx.compose.foundation.layout.Box {
+                        OutlinedButton(onClick = { manualBrandMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Marca: $manualMarca  ▾")
+                        }
+                        DropdownMenu(
+                            expanded = manualBrandMenuExpanded,
+                            onDismissRequest = { manualBrandMenuExpanded = false },
+                        ) {
+                            brandChoices.forEach { brand ->
+                                DropdownMenuItem(
+                                    text = { Text(brand) },
+                                    onClick = {
+                                        manualMarca = brand
+                                        manualBrandMenuExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = manualLat,
