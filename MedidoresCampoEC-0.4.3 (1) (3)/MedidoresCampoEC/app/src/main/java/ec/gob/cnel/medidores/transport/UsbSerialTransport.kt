@@ -125,6 +125,7 @@ class UsbSerialTransport(
     private val context: Context,
     private val driver: UsbSerialDriver,
     private val portIndex: Int = 0,
+    private val onFrame: ((direction: String, bytes: ByteArray) -> Unit)? = null,
 ) : Transport {
 
     private var port: UsbSerialPort? = null
@@ -155,6 +156,7 @@ class UsbSerialTransport(
     override suspend fun write(bytes: ByteArray) = withContext(Dispatchers.IO) {
         val activePort = port ?: throw IOException("Puerto USB-serial cerrado.")
         activePort.write(bytes, 3000)
+        onFrame?.invoke("TX", bytes.copyOf())
     }
 
     override suspend fun read(timeoutMs: Long, maxBytes: Int): ByteArray =
@@ -162,7 +164,7 @@ class UsbSerialTransport(
             val activePort = port ?: throw IOException("Puerto USB-serial cerrado.")
             val buffer = ByteArray(maxBytes)
             val count = activePort.read(buffer, timeoutMs.toInt())
-            if (count <= 0) ByteArray(0) else buffer.copyOf(count)
+            if (count <= 0) ByteArray(0) else buffer.copyOf(count).also { onFrame?.invoke("RX", it.copyOf()) }
         }
 
     override suspend fun close() {
