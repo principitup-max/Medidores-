@@ -7,11 +7,13 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbManager
 import android.os.Build
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.room.withTransaction
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Place
@@ -29,6 +31,7 @@ import androidx.core.content.ContextCompat
 import ec.gob.cnel.medidores.data.AppDatabase
 import ec.gob.cnel.medidores.data.LecturaEntity
 import ec.gob.cnel.medidores.data.MedidorEntity
+import ec.gob.cnel.medidores.data.MruResumen
 import ec.gob.cnel.medidores.domain.DownloadCsv
 import ec.gob.cnel.medidores.domain.DownloadRow
 import ec.gob.cnel.medidores.domain.JornadaCsv
@@ -53,6 +56,8 @@ import ec.gob.cnel.medidores.domain.MeterSessionManager
 import ec.gob.cnel.medidores.ui.screens.AntenasScreen
 import ec.gob.cnel.medidores.ui.screens.DiagnosticoScreen
 import ec.gob.cnel.medidores.ui.screens.RutaMedidoresScreen
+import ec.gob.cnel.medidores.ui.screens.MapaMedidoresScreen
+import ec.gob.cnel.medidores.ui.screens.MapaMedidoresScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -89,15 +94,19 @@ class MainActivity : ComponentActivity() {
 fun MedidoresApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val dao = remember { AppDatabase.getInstance(context).medidorDao() }
+    val database = remember { AppDatabase.getInstance(context) }
+    val dao = remember { database.medidorDao() }
     var currentTab by remember { mutableIntStateOf(1) }
     val hexFrames = remember { mutableStateListOf<HexLogFrame>() }
     var serialConfig by remember { mutableStateOf(SerialConfig()) }
     var usbAdapters by remember { mutableStateOf(UsbChipsetRegistry.scanAdapters(context)) }
     var selectedUsb by remember { mutableStateOf<DetectedUsbAdapter?>(null) }
     var operatorGps by remember { mutableStateOf<GpsPoint?>(null) }
+    var locationPermissionGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) }
+    var autoFollowGps by remember { mutableStateOf(true) }
     var radiusMeters by remember { mutableIntStateOf(100) }
     var isBatchRunning by remember { mutableStateOf(false) }
+    var isImportingCatastro by remember { mutableStateOf(false) }
     var batchStatusText by remember { mutableStateOf("") }
     val pcapExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap"),
@@ -131,30 +140,82 @@ fun MedidoresApp() {
         }
         pendingExportDay = null
     }
-    val routeMeters by dao.observeMedidores().collectAsState(initial = emptyList())
+    val mruSummaries by dao.observeMruResumenes().collectAsState(initial = emptyList())
+    val porciones by dao.observePorciones().collectAsState(initial = emptyList())
+    var selectedMru by remember { mutableStateOf("") }
+    var selectedPorcion by remember { mutableStateOf("") }
+    val routeMeters by dao.observeMedidoresPorMru(selectedMru).collectAsState(initial = emptyList())
+    val allMeters by dao.observeMedidores().collectAsState(initial = emptyList())
+
+    // La cercanía se calcula contra cada medidor individual, no contra el centroide de la MRU.
+    // La selección manual desactiva el seguimiento automático hasta volver a pulsar GPS.
+    // El seguimiento GPS usa los resúmenes indexados de MRU; nunca carga el catastro completo en memoria.
+    LaunchedEffect(operatorGps, mruSummaries, autoFollowGps) {
+        val here = operatorGps
+        if (autoFollowGps && here != null) {
+            val nearest = mruSummaries.asSequence()
+                .filter { it.mru.isNotBlank() && it.latitud != null && it.longitud != null }
+                .minByOrNull { s -> RouteFileParser.distanceMeters(here.latitude, here.longitude, s.latitud!!, s.longitud!!) }
+            if (nearest != null) {
+                selectedMru = nearest.mru
+            }
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
+        locationPermissionGranted = granted
         if (granted) operatorGps = LocationHelper.getBestLastKnownLocation(context)
+        else batchStatusText = "Permiso de ubicación denegado. Activa el GPS y concede el permiso para buscar medidores cercanos."
     }
     val routeFileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        if (uri != null) scope.launch {
-            runCatching {
-                val imported = withContext(Dispatchers.IO) {
-                    RouteFileParser.parseUri(context, uri, uri.lastPathSegment)
+        if (uri != null && !isImportingCatastro) {
+            isImportingCatastro = true
+            batchStatusText = "Archivo seleccionado. Preparando importación del catastro; no cierres la aplicación."
+            scope.launch {
+                var processed = 0
+                try {
+                    val importedCount = withContext(Dispatchers.IO) {
+                        database.withTransaction {
+                            // Si el Excel falla a mitad de lectura, Room revierte y conserva el catastro anterior.
+                            dao.deleteAllMedidores()
+                            val count = RouteFileParser.parseUriBatches(context, uri, uri.lastPathSegment, batchSize = 250) { batch ->
+                                dao.upsertMedidores(batch)
+                                processed += batch.size
+                                withContext(Dispatchers.Main) {
+                                    batchStatusText = "Importando catastro… $processed medidores procesados. No cierres la aplicación."
+                                }
+                            }
+                            check(count > 0) { "El archivo no contiene medidores; se conserva el catastro anterior." }
+                            count
+                        }
+                    }
+                    selectedMru = ""
+                    selectedPorcion = ""
+                    autoFollowGps = true
+                    batchStatusText = "Catastro importado correctamente: $importedCount medidores. Buscando el medidor más cercano a tu GPS."
+                } catch (error: Exception) {
+                    batchStatusText = "No se pudo importar el catastro: ${error.message ?: "error desconocido"}. El catastro anterior se conserva."
+                } finally {
+                    isImportingCatastro = false
                 }
-                withContext(Dispatchers.IO) { dao.upsertMedidores(imported) }
-                batchStatusText = "Ruta cargada: ${imported.size} medidores."
-            }.onFailure { batchStatusText = "No se pudo importar: ${it.message}" }
+            }
         }
     }
 
     LaunchedEffect(Unit) {
-        permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-        operatorGps = LocationHelper.getBestLastKnownLocation(context)
+        if (!locationPermissionGranted) permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        else operatorGps = LocationHelper.getBestLastKnownLocation(context)
+    }
+    DisposableEffect(context, locationPermissionGranted) {
+        if (!locationPermissionGranted) onDispose { }
+        else {
+            val stopUpdates = LocationHelper.startLocationUpdates(context) { fresh -> operatorGps = fresh }
+            onDispose { stopUpdates() }
+        }
     }
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
@@ -336,11 +397,16 @@ fun MedidoresApp() {
                 )
                 NavigationBarItem(
                     selected = currentTab == 2, onClick = { currentTab = 2 },
-                    icon = { Icon(Icons.Default.Schedule, "Reloj") }, label = { Text("Reloj") },
+                    icon = { Icon(Icons.Default.Place, "Mapa") }, label = { Text("Mapa") },
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
                 )
                 NavigationBarItem(
                     selected = currentTab == 3, onClick = { currentTab = 3 },
+                    icon = { Icon(Icons.Default.Schedule, "Reloj") }, label = { Text("Reloj") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
+                )
+                NavigationBarItem(
+                    selected = currentTab == 4, onClick = { currentTab = 4 },
                     icon = { Icon(Icons.Default.Terminal, "HEX") }, label = { Text("HEX") },
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
                 )
@@ -364,12 +430,19 @@ fun MedidoresApp() {
                 )
                 1 -> RutaMedidoresScreen(
                     meters = routeMeters,
+                    mruSummaries = mruSummaries,
+                    selectedMru = selectedMru,
+                    onSelectMru = { selectedMru = it; selectedPorcion = ""; autoFollowGps = false },
+                    selectedPorcion = selectedPorcion,
+                    onSelectPorcion = { selectedPorcion = it; autoFollowGps = false },
+                    portionChoices = porciones,
                     operatorGps = operatorGps,
                     radiusMeters = radiusMeters,
                     onRadiusChange = { radiusMeters = it },
                     isBatchRunning = isBatchRunning,
+                    isImporting = isImportingCatastro,
                     batchStatusText = batchStatusText,
-                    onRefreshGps = { operatorGps = LocationHelper.getBestLastKnownLocation(context) },
+                    onRefreshGps = { autoFollowGps = true; operatorGps = LocationHelper.getBestLastKnownLocation(context) },
                     onImportExcelOrCsv = {
                         routeFileLauncher.launch(
                             arrayOf(
@@ -382,10 +455,17 @@ fun MedidoresApp() {
                         scope.launch {
                             dao.upsertMedidor(
                                 MedidorEntity(
-                                    numeroSerie = numero, marcaReferencia = marca,
+                                    numeroSerie = numero, marcaReferencia = marca, mru = selectedMru,
+                                    porcion = selectedPorcion,
                                     latitud = lat, longitud = lon, estadoLectura = "PENDIENTE",
                                 ),
                             )
+                        }
+                    },
+                    onUpdateMeterBrand = { meter, brand ->
+                        scope.launch {
+                            dao.upsertMedidor(meter.copy(marcaReferencia = brand))
+                            batchStatusText = "Marca de ${meter.numeroSerie} guardada: $brand"
                         }
                     },
                     onReadSingleMeter = { startBatchRouteRead(listOf(it)) },
@@ -425,8 +505,19 @@ fun MedidoresApp() {
                         }
                     },
                 )
-                2 -> ClockWritePlaceholder()
-                3 -> DiagnosticoScreen(
+                2 -> MapaMedidoresScreen(
+                    meters = allMeters,
+                    mruSummaries = mruSummaries,
+                    selectedMru = selectedMru,
+                    operatorGps = operatorGps,
+                    onReadMeter = { startBatchRouteRead(listOf(it)) },
+                    onRefreshGps = { autoFollowGps = true; operatorGps = LocationHelper.getBestLastKnownLocation(context) },
+                    onSelectMru = { selectedMru = it; selectedPorcion = ""; autoFollowGps = false },
+                    isBatchRunning = isBatchRunning,
+                    statusText = batchStatusText,
+                )
+                3 -> ClockWritePlaceholder()
+                4 -> DiagnosticoScreen(
                     frames = hexFrames,
                     onClear = { hexFrames.clear() },
                     onExportPcap = { pcapExportLauncher.launch("medidores_ec_serial_${System.currentTimeMillis()}.pcap") },

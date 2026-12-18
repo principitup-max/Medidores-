@@ -1,0 +1,279 @@
+package ec.gob.cnel.medidores.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import ec.gob.cnel.medidores.data.MedidorEntity
+import ec.gob.cnel.medidores.data.MruResumen
+import ec.gob.cnel.medidores.domain.GpsPoint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.mapsforge.map.android.graphics.AndroidGraphicFactory
+import org.mapsforge.map.android.util.AndroidUtil
+import org.mapsforge.map.android.view.MapView
+import org.mapsforge.map.reader.MapFile
+import org.mapsforge.map.layer.renderer.TileRendererLayer
+import org.mapsforge.map.layer.overlay.Marker
+import android.graphics.drawable.GradientDrawable
+import android.view.MotionEvent
+import org.mapsforge.map.rendertheme.InternalRenderTheme
+import org.mapsforge.core.model.LatLong
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+private const val MAP_URL = "https://download.mapsforge.org/maps/v5/south-america/ecuador.map"
+
+@Composable
+fun MapaMedidoresScreen(
+    meters: List<MedidorEntity>, mruSummaries: List<MruResumen>, selectedMru: String,
+    operatorGps: GpsPoint?, onReadMeter: (MedidorEntity) -> Unit, onRefreshGps: () -> Unit, onSelectMru: (String) -> Unit,
+    isBatchRunning: Boolean, statusText: String,
+) {
+    val context = LocalContext.current
+    var selectedMrus by remember(selectedMru) { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
+    val scopedMeters = remember(meters, selectedMrus) { if (selectedMrus.isEmpty()) meters else meters.filter { it.mru in selectedMrus } }
+    val visibleMeters = remember(scopedMeters) { scopedMeters.filter { it.estadoLectura != "LEIDO" } }
+    val file = remember { File(context.filesDir, "ecuador.map") }
+    var ready by remember { mutableStateOf(file.exists() && file.length() > 1_000_000L) }
+    var downloading by remember { mutableStateOf(false) }
+    var progress by remember { mutableIntStateOf(0) }
+    var message by remember { mutableStateOf("") }
+    var chosen by remember { mutableStateOf<MedidorEntity?>(null) }
+    val valid = remember(visibleMeters) { visibleMeters.filter { m -> m.latitud != null && m.longitud != null && m.latitud in -90.0..90.0 && m.longitud in -180.0..180.0 && !(m.latitud == 0.0 && m.longitud == 0.0) } }
+    val green = scopedMeters.count { it.estadoLectura == "LEIDO" }
+    val red = scopedMeters.count { it.estadoLectura == "ERROR" }
+    val gray = scopedMeters.size - green - red
+
+    Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text("MAPA OFFLINE · ${if (selectedMru.isBlank()) "Todas las MRU" else "MRU $selectedMru"}", style = MaterialTheme.typography.titleMedium)
+        Text("● $green leídos     ● $red errores     ● $gray pendientes", style = MaterialTheme.typography.bodySmall)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(mruSummaries, key = { it.mru }) { item ->
+                FilterChip(selected = item.mru in selectedMrus, onClick = { val next = if (item.mru in selectedMrus) selectedMrus - item.mru else selectedMrus + item.mru; selectedMrus = next; onSelectMru(next.firstOrNull().orEmpty()) }, label = { Text(item.mru) })
+            }
+        }
+        Text(if (selectedMrus.isEmpty()) "Mostrando todas las MRU" else "MRU seleccionadas: ${selectedMrus.size}", style = MaterialTheme.typography.bodySmall)
+        if (!ready) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Mapa de Ecuador — incluye toda Esmeraldas", style = MaterialTheme.typography.titleSmall)
+                    Text("Descarga aproximada: 125 MB. Se guarda en el teléfono para utilizarlo sin internet. No modifica el catastro ni las lecturas.", style = MaterialTheme.typography.bodySmall)
+                    if (downloading) {
+                        LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+                        Text("$progress% · $message")
+                    } else Button(onClick = { downloading = true; message = "Conectando…" }) { Text("Descargar mapa offline") }
+                }
+            }
+            LaunchedEffect(downloading) {
+                if (downloading) {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            val temp = File(context.filesDir, "ecuador.map.part")
+                            val backup = File(context.filesDir, "ecuador.map.bak")
+                            var completed = false
+                            var lastError: Exception? = null
+
+                            // Reanuda desde el último byte guardado. Si el servidor no admite Range,
+                            // vuelve a iniciar de forma segura sin borrar el mapa operativo.
+                            for (attempt in 1..4) {
+                                var conn: HttpURLConnection? = null
+                                try {
+                                    val offset = temp.takeIf { it.exists() }?.length() ?: 0L
+                                    conn = (URL(MAP_URL).openConnection() as HttpURLConnection).apply {
+                                        connectTimeout = 20000
+                                        readTimeout = 90000
+                                        instanceFollowRedirects = true
+                                        setRequestProperty("Accept-Encoding", "identity")
+                                        if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
+                                    }
+                                    conn.connect()
+                                    val code = conn.responseCode
+                                    check(code == HttpURLConnection.HTTP_OK || code == HttpURLConnection.HTTP_PARTIAL) {
+                                        "Servidor HTTP $code"
+                                    }
+                                    val append = offset > 0L && code == HttpURLConnection.HTTP_PARTIAL
+                                    if (offset > 0L && !append) temp.delete()
+
+                                    val rangeTotal = Regex("/(\\d+)$")
+                                        .find(conn.getHeaderField("Content-Range").orEmpty())
+                                        ?.groupValues?.getOrNull(1)?.toLongOrNull()
+                                    val expectedTotal = rangeTotal ?: conn.contentLengthLong.let {
+                                        if (it > 0L) it + if (append) offset else 0L else -1L
+                                    }
+                                    var downloaded = if (append) offset else 0L
+                                    var lastUiUpdate = System.nanoTime()
+                                    var lastSpeedBytes = downloaded
+                                    var lastSpeedTime = lastUiUpdate
+                                    val buffer = ByteArray(256 * 1024)
+
+                                    conn.inputStream.buffered(256 * 1024).use { input ->
+                                        FileOutputStream(temp, append).buffered(256 * 1024).use { output ->
+                                            while (true) {
+                                                val count = input.read(buffer)
+                                                if (count < 0) break
+                                                output.write(buffer, 0, count)
+                                                downloaded += count
+                                                val now = System.nanoTime()
+                                                if (now - lastUiUpdate >= 500_000_000L) {
+                                                    output.flush()
+                                                    val seconds = (now - lastSpeedTime) / 1_000_000_000.0
+                                                    val mbps = if (seconds > 0) ((downloaded - lastSpeedBytes) / seconds / 1024.0 / 1024.0) else 0.0
+                                                    val percent = if (expectedTotal > 0L) (downloaded * 100 / expectedTotal).toInt().coerceIn(0, 99) else 0
+                                                    progress = percent
+                                                    message = "${downloaded / 1024 / 1024} MB" +
+                                                        (if (expectedTotal > 0L) " / ${expectedTotal / 1024 / 1024} MB" else "") +
+                                                        " · ${"%.2f".format(java.util.Locale.US, mbps)} MB/s"
+                                                    lastUiUpdate = now
+                                                    lastSpeedTime = now
+                                                    lastSpeedBytes = downloaded
+                                                }
+                                            }
+                                        }
+                                    }
+                                    check(temp.length() > 1_000_000L) { "El servidor entregó un archivo incompleto" }
+                                    if (expectedTotal > 0L) {
+                                        check(temp.length() == expectedTotal) {
+                                            "Descarga incompleta: ${temp.length()} de $expectedTotal bytes. Se conservará para reanudar."
+                                        }
+                                    }
+
+                                    // Sustitución con respaldo: el mapa anterior solo se elimina
+                                    // después de confirmar que el nuevo archivo quedó en su lugar.
+                                    if (backup.exists()) backup.delete()
+                                    if (file.exists()) check(file.renameTo(backup)) { "No se pudo respaldar el mapa anterior" }
+                                    if (!temp.renameTo(file)) {
+                                        if (backup.exists()) backup.renameTo(file)
+                                        error("No se pudo instalar el mapa descargado")
+                                    }
+                                    backup.delete()
+                                    completed = true
+                                    break
+                                } catch (e: Exception) {
+                                    lastError = e
+                                    if (attempt < 4) {
+                                        message = "Conexión interrumpida; reanudando ($attempt/3)…"
+                                        Thread.sleep(attempt * 1000L)
+                                    }
+                                } finally {
+                                    conn?.disconnect()
+                                }
+                            }
+                            check(completed) { lastError?.message ?: "No se pudo completar la descarga" }
+                        }
+                        ready = true
+                        progress = 100
+                        message = "Mapa descargado y guardado"
+                    } catch (e: Exception) {
+                        message = "Descarga pausada: ${e.message}. Pulsa reanudar para continuar."
+                    } finally {
+                        downloading = false
+                    }
+                }
+            }
+        } else {
+            Text("Mapa guardado · disponible sin conexión", color = Color(0xFF39C978), style = MaterialTheme.typography.bodySmall)
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                factory = { ctx ->
+                    AndroidGraphicFactory.createInstance(ctx.applicationContext)
+                    MapView(ctx).apply {
+                        val cache = AndroidUtil.createTileCache(ctx, "mapcache", model.displayModel.tileSize, 1f, model.frameBufferModel.overdrawFactor)
+                        val layer = TileRendererLayer(cache, MapFile(file), model.mapViewPosition, AndroidGraphicFactory.INSTANCE)
+                        layer.setXmlRenderTheme(InternalRenderTheme.DEFAULT)
+                        layerManager.layers.add(layer)
+                        val center = operatorGps?.let { LatLong(it.latitude, it.longitude) }
+                            ?: valid.firstOrNull()?.let { LatLong(it.latitud!!, it.longitud!!) }
+                            ?: LatLong(0.0, -79.7)
+                        setCenter(center)
+                        setZoomLevel(12.toByte())
+                        tag = mutableListOf<Marker>()
+                    }
+                },
+                update = { map ->
+                    @Suppress("UNCHECKED_CAST")
+                    val oldMarkers = (map.tag as? MutableList<Marker>) ?: mutableListOf<Marker>().also { map.tag = it }
+                    oldMarkers.forEach { map.layerManager.layers.remove(it) }
+                    oldMarkers.clear()
+
+                    fun markerBitmap(color: Int, size: Int = 24): org.mapsforge.core.graphics.Bitmap {
+                        val drawable = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(color)
+                            setStroke(3, android.graphics.Color.WHITE)
+                            setSize(size, size)
+                            setBounds(0, 0, size, size)
+                        }
+                        return AndroidGraphicFactory.convertToBitmap(drawable)
+                    }
+                    val errorIcon = markerBitmap(android.graphics.Color.rgb(235, 65, 75))
+                    val pendingIcon = markerBitmap(android.graphics.Color.rgb(145, 155, 165))
+                    valid.forEach { meter ->
+                        val icon = when (meter.estadoLectura) {
+                            "ERROR" -> errorIcon
+                            else -> pendingIcon
+                        }
+                        val marker = Marker(LatLong(meter.latitud!!, meter.longitud!!), icon, 0, 0)
+                        map.layerManager.layers.add(marker)
+                        oldMarkers.add(marker)
+                    }
+                    operatorGps?.let { gps ->
+                        val gpsMarker = Marker(
+                            LatLong(gps.latitude, gps.longitude),
+                            markerBitmap(android.graphics.Color.rgb(45, 135, 255), 30),
+                            0, 0,
+                        )
+                        map.layerManager.layers.add(gpsMarker)
+                        oldMarkers.add(gpsMarker)
+                    }
+                    map.setOnTouchListener { _, event ->
+                        if (event.action == MotionEvent.ACTION_UP) {
+                            val nearest = valid.mapNotNull { meter ->
+                                val point = map.mapViewProjection.toPixels(LatLong(meter.latitud!!, meter.longitud!!))
+                                point?.let {
+                                    val dx = it.x - event.x
+                                    val dy = it.y - event.y
+                                    meter to (dx * dx + dy * dy)
+                                }
+                            }.minByOrNull { it.second }
+                            if (nearest != null && nearest.second < 900.0) chosen = nearest.first
+                        }
+                        false
+                    }
+                    map.invalidate()
+                },
+            )
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onRefreshGps) { Text("Actualizar GPS") }
+                Text("Con coordenadas: ${valid.size}/${visibleMeters.size}", style = MaterialTheme.typography.bodySmall)
+            }
+            Text("Medidores de esta selección · toca uno para leer", style = MaterialTheme.typography.titleSmall)
+            LazyColumn(Modifier.heightIn(max = 210.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                items(valid, key = { it.numeroSerie }) { m ->
+                    val bg = when (m.estadoLectura) { "LEIDO" -> Color(0xFF1B6B43); "ERROR" -> Color(0xFF8B252B); else -> MaterialTheme.colorScheme.surfaceVariant }
+                    Row(Modifier.fillMaxWidth().background(bg, MaterialTheme.shapes.small).clickable { chosen = m }.padding(9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text(m.numeroSerie)
+                            Text("${m.nombreCliente} · ${m.estadoLectura}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (chosen?.numeroSerie == m.numeroSerie) Text("Seleccionado")
+                    }
+                }
+            }
+            chosen?.let { Button(onClick = { onReadMeter(it) }, enabled = !isBatchRunning, modifier = Modifier.fillMaxWidth()) { Text("Leer ${it.numeroSerie}") } }
+            if (statusText.isNotBlank()) Text(statusText, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}

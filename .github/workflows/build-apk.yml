@@ -57,3 +57,7 @@ jobs:
           name: app-debug
           path: "**/app/build/outputs/apk/debug/*.apk"
           if-no-files-found: error
+
+# Rebuild tras corrección de GPS, MRU y porción.
+
+# Rebuild after transactional catalog persistence and selector performance fixes.

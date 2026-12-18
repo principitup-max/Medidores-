@@ -8,12 +8,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -25,10 +31,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import ec.gob.cnel.medidores.data.MedidorEntity
 import ec.gob.cnel.medidores.data.JornadaResumen
+import ec.gob.cnel.medidores.data.MruResumen
 import ec.gob.cnel.medidores.domain.GpsPoint
 import ec.gob.cnel.medidores.domain.RouteFileParser
 import kotlin.math.roundToInt
@@ -41,14 +49,22 @@ data class MeterRouteRow(
 @Composable
 fun RutaMedidoresScreen(
     meters: List<MedidorEntity>,
+    mruSummaries: List<MruResumen>,
+    selectedMru: String,
+    onSelectMru: (String) -> Unit,
+    selectedPorcion: String,
+    onSelectPorcion: (String) -> Unit,
+    portionChoices: List<String>,
     operatorGps: GpsPoint?,
     radiusMeters: Int,
     onRadiusChange: (Int) -> Unit,
     isBatchRunning: Boolean,
+    isImporting: Boolean,
     batchStatusText: String,
     onRefreshGps: () -> Unit,
     onImportExcelOrCsv: () -> Unit,
     onAddManualMeter: (numero: String, marca: String, lat: Double?, lon: Double?) -> Unit,
+    onUpdateMeterBrand: (MedidorEntity, String) -> Unit,
     onReadSingleMeter: (MedidorEntity) -> Unit,
     onReadRadiusBatch: (List<MedidorEntity>) -> Unit,
     onCancelBatch: () -> Unit,
@@ -63,6 +79,8 @@ fun RutaMedidoresScreen(
     var manualLat by remember { mutableStateOf("") }
     var manualLon by remember { mutableStateOf("") }
     var deleteCandidate by remember { mutableStateOf<String?>(null) }
+    var mruMenuExpanded by remember { mutableStateOf(false) }
+    var porcionMenuExpanded by remember { mutableStateOf(false) }
 
     deleteCandidate?.let { day ->
         AlertDialog(
@@ -78,29 +96,58 @@ fun RutaMedidoresScreen(
         )
     }
 
-    val brandChoices = listOf("AUTO", "NINGBO", "XLE", "SUNRISE", "WASION", "SANXING", "JIANAN", "STAR", "STAR34")
+    // Las marcas disponibles salen de los registros realmente importados.
+    // No se mantiene un catálogo inventado ni se agregan fabricantes ajenos a los datos.
+    val brandChoices = remember(meters) {
+        (listOf("AUTO") + meters.mapNotNull { meter ->
+            meter.marcaReferencia.trim().takeIf { it.isNotBlank() && !it.equals("AUTO", ignoreCase = true) }
+        }.distinctBy { it.uppercase() }.sortedBy { it.uppercase() })
+    }
 
-    val sortedRows: List<MeterRouteRow> = remember(meters, operatorGps) {
-        meters.map { m ->
-            val dist = if (operatorGps != null && m.latitud != null && m.longitud != null) {
-                RouteFileParser.distanceMeters(
-                    operatorGps.latitude,
-                    operatorGps.longitude,
-                    m.latitud,
-                    m.longitud,
-                )
-            } else {
-                null
+    val visibleMeters = remember(meters, selectedPorcion) { if (selectedPorcion.isBlank()) meters else meters.filter { it.porcion.trim() == selectedPorcion } }
+
+    val missingCoordsCount = visibleMeters.count { meter ->
+        meter.latitud == null || meter.longitud == null ||
+            meter.latitud !in -90.0..90.0 || meter.longitud !in -180.0..180.0 ||
+            (meter.latitud == 0.0 && meter.longitud == 0.0)
+    }
+
+    // Evita recalcular y ordenar toda la MRU en cada pequeña variación del GPS.
+    // La cercanía se actualiza cuando el usuario se desplaza aproximadamente 11 m.
+    val gpsSortKey = operatorGps?.let {
+        "${(it.latitude * 10000).roundToInt()}:${(it.longitude * 10000).roundToInt()}"
+    }
+    val sortedRows: List<MeterRouteRow> = remember(visibleMeters, gpsSortKey) {
+        val gpsForSort = operatorGps
+        visibleMeters.mapNotNull { m ->
+            val lat = m.latitud
+            val lon = m.longitud
+            if (lat == null || lon == null || lat !in -90.0..90.0 ||
+                lon !in -180.0..180.0 || (lat == 0.0 && lon == 0.0)
+            ) return@mapNotNull null
+            val dist = gpsForSort?.let {
+                RouteFileParser.distanceMeters(it.latitude, it.longitude, lat, lon)
             }
             MeterRouteRow(m, dist)
         }.sortedWith(compareBy<MeterRouteRow> { it.distanceMeters ?: Double.MAX_VALUE }.thenBy { it.meter.numeroSerie })
     }
 
+    // Distancia aproximada al centro geográfico de la MRU; evita recorrer miles de medidores en cada recomposición.
+    val rankedMrus = remember(mruSummaries, operatorGps) {
+        mruSummaries.map { summary ->
+            val distance = if (operatorGps != null && summary.latitud != null && summary.longitud != null) {
+                RouteFileParser.distanceMeters(operatorGps.latitude, operatorGps.longitude, summary.latitud, summary.longitud)
+            } else null
+            summary to distance
+        }.sortedWith(compareBy<Pair<MruResumen, Double?>> { it.second ?: Double.MAX_VALUE }.thenBy { it.first.mru })
+    }
+    val nearestMru = rankedMrus.firstOrNull { it.second != null }
+
     val targetsInRadius = remember(sortedRows, radiusMeters) {
         sortedRows
             .filter { row ->
                 row.meter.estadoLectura != "LEIDO" &&
-                    (row.distanceMeters == null || row.distanceMeters <= radiusMeters.toDouble())
+                    row.distanceMeters != null && row.distanceMeters <= radiusMeters.toDouble()
             }
             .map { it.meter }
     }
@@ -111,6 +158,57 @@ fun RutaMedidoresScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("MRU de trabajo", style = MaterialTheme.typography.titleMedium)
+                androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { mruMenuExpanded = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (selectedMru.isBlank()) "Elegir cualquier MRU" else "MRU $selectedMru  ▾")
+                    }
+                    DropdownMenu(
+                        expanded = mruMenuExpanded,
+                        onDismissRequest = { mruMenuExpanded = false },
+                    ) {
+                        rankedMrus.forEach { (summary, distance) ->
+                            DropdownMenuItem(
+                                text = {
+                                    val distanceLabel = distance?.let { " · ${it.roundToInt()} m" } ?: " · GPS pendiente"
+                                    Text("${summary.mru}$distanceLabel · ${summary.cantidad} medidores")
+                                },
+                                onClick = { onSelectMru(summary.mru); mruMenuExpanded = false },
+                            )
+                        }
+                    }
+                }
+                if (nearestMru != null) {
+                    Text(
+                        "MRU más cercana (medidor individual): ${nearestMru.first.mru} · ${nearestMru.second!!.roundToInt()} m",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (selectedMru.isBlank()) {
+                    Text("Elige una MRU; se muestran únicamente sus medidores.")
+                } else {
+                    Text("MRU $selectedMru · ${visibleMeters.size} registros · ${sortedRows.size} con coordenadas · $missingCoordsCount sin coordenadas válidas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { porcionMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (selectedPorcion.isBlank()) "Todas las porciones ▾" else "Porción $selectedPorcion ▾")
+                        }
+                        DropdownMenu(expanded = porcionMenuExpanded, onDismissRequest = { porcionMenuExpanded = false }) {
+                            DropdownMenuItem(text = { Text("Todas las porciones") }, onClick = { onSelectPorcion(""); porcionMenuExpanded = false })
+                            portionChoices.forEach { portion ->
+                                DropdownMenuItem(text = { Text("Porción $portion") }, onClick = { onSelectPorcion(portion); porcionMenuExpanded = false })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -123,9 +221,9 @@ fun RutaMedidoresScreen(
                     )
                     Text(
                         text = if (operatorGps != null) {
-                            "Tu GPS: %.5f, %.5f".format(operatorGps.latitude, operatorGps.longitude)
+                            "Tu GPS: %.6f, %.6f · precisión ±${operatorGps.accuracyMeters?.roundToInt()?.toString() ?: "?"} m".format(operatorGps.latitude, operatorGps.longitude)
                         } else {
-                            "GPS sin fijar (pulsa Actualizar GPS)"
+                            "GPS buscando ubicación nueva…"
                         },
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodySmall,
@@ -147,26 +245,28 @@ fun RutaMedidoresScreen(
                     ) {
                         OutlinedButton(
                             onClick = onExportDownload,
-                            enabled = !isBatchRunning,
+                            enabled = !isBatchRunning && !isImporting,
                             modifier = Modifier.weight(1f),
                         ) {
                             Text("Exportar kWh")
                         }
                         OutlinedButton(
                             onClick = onImportExcelOrCsv,
-                            enabled = !isBatchRunning,
+                            enabled = !isBatchRunning && !isImporting,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Importar Excel / CSV")
+                            Text(if (isImporting) "Importando…" else "Importar Excel / CSV")
                         }
                         if (isBatchRunning) {
                             Button(onClick = onCancelBatch) {
                                 Text("Cancelar")
                             }
+                        } else if (isImporting) {
+                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
                         } else {
                             Button(
                                 onClick = { onReadRadiusBatch(targetsInRadius) },
-                                enabled = targetsInRadius.isNotEmpty(),
+                                enabled = targetsInRadius.isNotEmpty() && !isImporting,
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text("Leer Radio (${targetsInRadius.size})")
@@ -188,6 +288,10 @@ fun RutaMedidoresScreen(
                             )
                         }
                     }
+                    if (isImporting) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
                     if (batchStatusText.isNotEmpty()) {
                         Text(
                             text = batchStatusText,
@@ -200,6 +304,11 @@ fun RutaMedidoresScreen(
         }
 
         item {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("● Leído", color = Color(0xFF66D99A), style = MaterialTheme.typography.labelSmall)
+                Text("● Error", color = Color(0xFFFF7777), style = MaterialTheme.typography.labelSmall)
+                Text("● Pendiente", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            }
             Text("Jornadas diarias · todas las MRU del día", style = MaterialTheme.typography.titleMedium)
             Text("Las lecturas se agrupan por fecha, aunque recorras varias porciones o MRU.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -240,34 +349,14 @@ fun RutaMedidoresScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text("Marca de referencia (la respuesta /?ID! confirma la real):", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        brandChoices.take(4).forEach { b ->
-                            FilterChip(
-                                selected = manualMarca == b,
-                                onClick = { manualMarca = b },
-                                label = { Text(b) },
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        brandChoices.drop(4).take(4).forEach { b ->
-                            FilterChip(
-                                selected = manualMarca == b,
-                                onClick = { manualMarca = b },
-                                label = { Text(b) },
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        brandChoices.drop(8).forEach { b ->
-                            FilterChip(
-                                selected = manualMarca == b,
-                                onClick = { manualMarca = b },
-                                label = { Text(b) },
-                            )
-                        }
-                    }
+                    Text("Marca de referencia (escribe la marca del medidor):", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = manualMarca,
+                        onValueChange = { manualMarca = it.uppercase() },
+                        label = { Text("Marca") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = manualLat,
@@ -318,12 +407,32 @@ fun RutaMedidoresScreen(
             }
         }
 
-        // Lista ordenada por cercanía
+        if (selectedMru.isNotBlank() && sortedRows.isEmpty()) {
+            item {
+                Text(
+                    if (missingCoordsCount > 0) {
+                        "Esta MRU tiene $missingCoordsCount medidores sin coordenadas válidas. No se muestran ni se incluyen en lectura por radio."
+                    } else "Esta MRU no tiene medidores registrados.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // Lista ordenada por cercanía; los medidores sin coordenadas quedan fuera.
         items(sortedRows, key = { it.meter.numeroSerie }) { row ->
             val m = row.meter
             val distText = row.distanceMeters?.let { "${it.roundToInt()} m" } ?: "Sin coords"
             val inRadius = row.distanceMeters == null || row.distanceMeters <= radiusMeters
-            Card(modifier = Modifier.fillMaxWidth()) {
+            val statusColor = when (m.estadoLectura.uppercase()) {
+                "LEIDO" -> Color(0xFF143D2B)
+                "ERROR" -> Color(0xFF4A2025)
+                else -> MaterialTheme.colorScheme.surface
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = statusColor),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -337,13 +446,48 @@ fun RutaMedidoresScreen(
                             style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
+                            text = m.nombreCliente.ifBlank { "Nombre no disponible" },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
                             text = "Cuenta: ${m.cuenta.ifBlank { "—" }} · MRU: ${m.mru.ifBlank { "—" }}",
                             style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (m.direccionServicio.isNotBlank()) {
+                            Text(
+                                text = "Dirección: ${m.direccionServicio}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Text(
+                            text = "GPS: ${"%.6f".format(m.latitud)} , ${"%.6f".format(m.longitud)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
                         )
                         Text(
                             text = "Ref: ${m.marcaReferencia} · Detectada: ${m.marcaDetectada.ifEmpty { "—" }} · ${m.estadoLectura}",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        var brandMenuExpanded by remember(m.numeroSerie) { mutableStateOf(false) }
+                        androidx.compose.foundation.layout.Box {
+                            OutlinedButton(onClick = { brandMenuExpanded = true }) {
+                                Text("Marca seleccionada: ${m.marcaReferencia.ifBlank { "AUTO" }} ▾")
+                            }
+                            DropdownMenu(
+                                expanded = brandMenuExpanded,
+                                onDismissRequest = { brandMenuExpanded = false },
+                            ) {
+                                brandChoices.forEach { brand ->
+                                    DropdownMenuItem(
+                                        text = { Text(brand) },
+                                        onClick = {
+                                            onUpdateMeterBrand(m, brand)
+                                            brandMenuExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
                         if (m.ultimoValorPrincipal.isNotEmpty()) {
                             Text(
                                 text = "Último valor: ${m.ultimoValorPrincipal}",
