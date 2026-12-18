@@ -536,7 +536,13 @@ fun RutaMedidoresScreen(
                         onClick = { onReadSingleMeter(m) },
                         enabled = !isBatchRunning,
                     ) {
-                        Text("Leer")
+                        Text(
+                            when (m.estadoLectura.uppercase()) {
+                                "ERROR" -> "Releer"
+                                "LEYENDO" -> "Leyendo…"
+                                else -> "Leer"
+                            },
+                        )
                     }
                 }
             }
