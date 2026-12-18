@@ -1,6 +1,7 @@
 package ec.gob.cnel.medidores.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -34,6 +35,7 @@ data class AntenaEntity(
         Index(value = ["mru", "porcion"]),
         Index(value = ["estadoLectura"]),
         Index(value = ["latitud", "longitud"]),
+        Index(value = ["origen", "mru"]),
     ],
 )
 data class MedidorEntity(
@@ -47,7 +49,7 @@ data class MedidorEntity(
     val direccionServicio: String = "",
     val mru: String = "",
     val porcion: String = "",
-    val origen: String = "EXCEL",
+    @ColumnInfo(defaultValue = "'EXCEL'") val origen: String = "EXCEL",
     val latitud: Double? = null,
     val longitud: Double? = null,
     val estadoLectura: String = "PENDIENTE",
