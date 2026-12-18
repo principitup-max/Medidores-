@@ -15,6 +15,12 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 
 data class MeterRow(
     val source: String, val mru: String, val account: String, val serial: String,
@@ -27,7 +33,7 @@ data class RouteSummary(val source: String, val mru: String, val total: Int, val
 
 object IntegrationClients {
     private fun request(url: String, method: String = "GET", body: String? = null,
-                        headers: Map<String, String> = emptyMap(), timeout: Int = 45000): String {
+                        headers: Map<String, String> = emptyMap(), timeout: Int = 45000, allowLegacyPrologaCertificate: Boolean = false): String {
         val c = URL(url).openConnection() as HttpURLConnection
         // El visor oficial trae DISABLE_SERVERCERTIFICATE_CHECK=true en config.ini.
         // Aplicamos esa misma compatibilidad únicamente a las conexiones Prologa,
@@ -115,7 +121,7 @@ object IntegrationClients {
         var lastError = "No se pudo autenticar con Prologa."
         for (u in loginCandidates) {
             try {
-                val obj = JSONObject(request(u, headers = headers))
+                val obj = JSONObject(request(u, headers = headers, allowLegacyPrologaCertificate = true))
                 var d = obj.optJSONObject("d") ?: obj
                 if (!d.has("MeterReaderID") && d.has("Login")) d = d.optJSONObject("Login") ?: d
                 if (d.has("MeterReaderID")) { login = d; break }
@@ -125,7 +131,7 @@ object IntegrationClients {
         val loginData = login ?: throw IllegalStateException(lastError)
         val readerId = loginData.get("MeterReaderID").toString()
         val toursUrl = "$base/MeterReaders('${enc(readerId)}')/ActiveTours$q"
-        val toursJson = JSONObject(request(toursUrl, headers = headers))
+        val toursJson = JSONObject(request(toursUrl, headers = headers, allowLegacyPrologaCertificate = true))
         val tours = rows(toursJson)
         val meters = mutableListOf<MeterRow>()
         val summaries = mutableListOf<RouteSummary>()
@@ -135,7 +141,7 @@ object IntegrationClients {
             val mru = tour.optString("MRUnit", tour.optString("TourName", tourId))
             val date = tour.optString("TourDate")
             val ordersUrl = "$base/Tours('${enc(tourId)}')/Orders?\$expand=Items,Invoices,Address,Notes&sap-client=${enc(sapClient)}&\$format=json"
-            val orders = rows(JSONObject(request(ordersUrl, headers = headers)))
+            val orders = rows(JSONObject(request(ordersUrl, headers = headers, allowLegacyPrologaCertificate = true)))
             val routeMeters = mutableListOf<MeterRow>()
             for (order in orders) {
                 val addressObj = order.optJSONObject("Address") ?: JSONObject()
