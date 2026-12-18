@@ -9,6 +9,7 @@
 
     <application
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:label="Medidores EC"
         android:icon="@drawable/ic_launcher_medidores"
         android:supportsRtl="true"
