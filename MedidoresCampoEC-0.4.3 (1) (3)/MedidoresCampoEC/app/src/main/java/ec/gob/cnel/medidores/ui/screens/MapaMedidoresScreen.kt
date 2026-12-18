@@ -44,7 +44,8 @@ fun MapaMedidoresScreen(
 ) {
     val context = LocalContext.current
     var selectedMrus by remember(selectedMru) { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
-    val visibleMeters = remember(meters, selectedMrus) { (if (selectedMrus.isEmpty()) meters else meters.filter { it.mru in selectedMrus }).filter { it.estadoLectura != "LEIDO" } }
+    val scopedMeters = remember(meters, selectedMrus) { if (selectedMrus.isEmpty()) meters else meters.filter { it.mru in selectedMrus } }
+    val visibleMeters = remember(scopedMeters) { scopedMeters.filter { it.estadoLectura != "LEIDO" } }
     val file = remember { File(context.filesDir, "ecuador.map") }
     var ready by remember { mutableStateOf(file.exists() && file.length() > 1_000_000L) }
     var downloading by remember { mutableStateOf(false) }
@@ -52,9 +53,9 @@ fun MapaMedidoresScreen(
     var message by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf<MedidorEntity?>(null) }
     val valid = remember(visibleMeters) { visibleMeters.filter { m -> m.latitud != null && m.longitud != null && m.latitud in -90.0..90.0 && m.longitud in -180.0..180.0 && !(m.latitud == 0.0 && m.longitud == 0.0) } }
-    val green = visibleMeters.count { it.estadoLectura == "LEIDO" }
-    val red = visibleMeters.count { it.estadoLectura == "ERROR" }
-    val gray = visibleMeters.size - green - red
+    val green = scopedMeters.count { it.estadoLectura == "LEIDO" }
+    val red = scopedMeters.count { it.estadoLectura == "ERROR" }
+    val gray = scopedMeters.size - green - red
 
     Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("MAPA OFFLINE · ${if (selectedMru.isBlank()) "Todas las MRU" else "MRU $selectedMru"}", style = MaterialTheme.typography.titleMedium)
@@ -217,7 +218,6 @@ fun MapaMedidoresScreen(
                         }
                         return AndroidGraphicFactory.convertToBitmap(drawable)
                     }
-                    val readIcon = markerBitmap(android.graphics.Color.rgb(35, 190, 105))
                     val errorIcon = markerBitmap(android.graphics.Color.rgb(235, 65, 75))
                     val pendingIcon = markerBitmap(android.graphics.Color.rgb(145, 155, 165))
                     valid.forEach { meter ->
