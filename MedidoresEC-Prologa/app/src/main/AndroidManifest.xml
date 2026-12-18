@@ -1,8 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="ec.gob.cnel.prologa.READ_PERMISSION" />
     <application
         android:allowBackup="false"
-        android:label="Medidores EC – Prologa"
+        android:usesCleartextTraffic="true"
+        android:label="Medidores EC – Integraciones"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true">
