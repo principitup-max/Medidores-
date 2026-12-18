@@ -184,7 +184,6 @@ fun MapaMedidoresScreen(
             }
         } else {
             Text("Mapa guardado · disponible sin conexión", color = Color(0xFF39C978), style = MaterialTheme.typography.bodySmall)
-            key(file.absolutePath) {
             AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 factory = { ctx ->
@@ -194,47 +193,68 @@ fun MapaMedidoresScreen(
                         val layer = TileRendererLayer(cache, MapFile(file), model.mapViewPosition, AndroidGraphicFactory.INSTANCE)
                         layer.setXmlRenderTheme(InternalRenderTheme.DEFAULT)
                         layerManager.layers.add(layer)
-                        fun markerBitmap(color: Int): org.mapsforge.core.graphics.Bitmap {
-                            val drawable = GradientDrawable().apply {
-                                shape = GradientDrawable.OVAL
-                                setColor(color)
-                                setStroke(3, android.graphics.Color.WHITE)
-                                setSize(24, 24)
-                                setBounds(0, 0, 24, 24)
-                            }
-                            return AndroidGraphicFactory.convertToBitmap(drawable)
-                        }
-                        val readIcon = markerBitmap(android.graphics.Color.rgb(35, 190, 105))
-                        val errorIcon = markerBitmap(android.graphics.Color.rgb(235, 65, 75))
-                        val pendingIcon = markerBitmap(android.graphics.Color.rgb(145, 155, 165))
-                        valid.forEach { meter ->
-                            val icon = when (meter.estadoLectura) {
-                                "LEIDO" -> readIcon
-                                "ERROR" -> errorIcon
-                                else -> pendingIcon
-                            }
-                            layerManager.layers.add(Marker(LatLong(meter.latitud!!, meter.longitud!!), icon, 0, 0))
-                        }
-                        val center = operatorGps?.let { LatLong(it.latitude, it.longitude) } ?: valid.firstOrNull()?.let { LatLong(it.latitud!!, it.longitud!!) } ?: LatLong(0.0, -79.7)
-                        setCenter(center); setZoomLevel(12.toByte())
-                        setOnTouchListener { _, event ->
-                            if (event.action == MotionEvent.ACTION_UP) {
-                                val nearest = valid.mapNotNull { meter ->
-                                    val point = mapViewProjection.toPixels(LatLong(meter.latitud!!, meter.longitud!!))
-                                    point?.let {
-                                        val dx = it.x - event.x
-                                        val dy = it.y - event.y
-                                        meter to (dx * dx + dy * dy)
-                                    }
-                                }.minByOrNull { it.second }
-                                if (nearest != null && nearest.second < 900.0) chosen = nearest.first
-                            }
-                            false
-                        }
+                        val center = operatorGps?.let { LatLong(it.latitude, it.longitude) }
+                            ?: valid.firstOrNull()?.let { LatLong(it.latitud!!, it.longitud!!) }
+                            ?: LatLong(0.0, -79.7)
+                        setCenter(center)
+                        setZoomLevel(12.toByte())
+                        tag = mutableListOf<Marker>()
                     }
                 },
+                update = { map ->
+                    @Suppress("UNCHECKED_CAST")
+                    val oldMarkers = (map.tag as? MutableList<Marker>) ?: mutableListOf<Marker>().also { map.tag = it }
+                    oldMarkers.forEach { map.layerManager.layers.remove(it) }
+                    oldMarkers.clear()
+
+                    fun markerBitmap(color: Int, size: Int = 24): org.mapsforge.core.graphics.Bitmap {
+                        val drawable = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(color)
+                            setStroke(3, android.graphics.Color.WHITE)
+                            setSize(size, size)
+                            setBounds(0, 0, size, size)
+                        }
+                        return AndroidGraphicFactory.convertToBitmap(drawable)
+                    }
+                    val readIcon = markerBitmap(android.graphics.Color.rgb(35, 190, 105))
+                    val errorIcon = markerBitmap(android.graphics.Color.rgb(235, 65, 75))
+                    val pendingIcon = markerBitmap(android.graphics.Color.rgb(145, 155, 165))
+                    valid.forEach { meter ->
+                        val icon = when (meter.estadoLectura) {
+                            "ERROR" -> errorIcon
+                            else -> pendingIcon
+                        }
+                        val marker = Marker(LatLong(meter.latitud!!, meter.longitud!!), icon, 0, 0)
+                        map.layerManager.layers.add(marker)
+                        oldMarkers.add(marker)
+                    }
+                    operatorGps?.let { gps ->
+                        val gpsMarker = Marker(
+                            LatLong(gps.latitude, gps.longitude),
+                            markerBitmap(android.graphics.Color.rgb(45, 135, 255), 30),
+                            0, 0,
+                        )
+                        map.layerManager.layers.add(gpsMarker)
+                        oldMarkers.add(gpsMarker)
+                    }
+                    map.setOnTouchListener { _, event ->
+                        if (event.action == MotionEvent.ACTION_UP) {
+                            val nearest = valid.mapNotNull { meter ->
+                                val point = map.mapViewProjection.toPixels(LatLong(meter.latitud!!, meter.longitud!!))
+                                point?.let {
+                                    val dx = it.x - event.x
+                                    val dy = it.y - event.y
+                                    meter to (dx * dx + dy * dy)
+                                }
+                            }.minByOrNull { it.second }
+                            if (nearest != null && nearest.second < 900.0) chosen = nearest.first
+                        }
+                        false
+                    }
+                    map.invalidate()
+                },
             )
-            }
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRefreshGps) { Text("Actualizar GPS") }
                 Text("Con coordenadas: ${valid.size}/${visibleMeters.size}", style = MaterialTheme.typography.bodySmall)
