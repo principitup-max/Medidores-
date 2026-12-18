@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ec.gob.cnel.medidores.data.MedidorEntity
 import ec.gob.cnel.medidores.data.JornadaResumen
 import ec.gob.cnel.medidores.data.MruResumen
@@ -265,44 +266,31 @@ fun RutaMedidoresScreen(
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = onExportDownload,
-                            enabled = !isBatchRunning && !isImporting,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Exportar kWh")
-                        }
-                        OutlinedButton(
-                            onClick = onImportExcelOrCsv,
-                            enabled = !isBatchRunning && !isImporting,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Importar Excel")
-                        }
-                        OutlinedButton(
-                            onClick = { isuReaderCode = ""; showIsuDialog = true },
-                            enabled = !isBatchRunning && !isImporting,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Importar ISU")
-                        }
-                        if (isBatchRunning) {
-                            Button(onClick = onCancelBatch) {
-                                Text("Cancelar")
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = onExportDownload, enabled = !isBatchRunning && !isImporting, modifier = Modifier.weight(1f).height(42.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                                Text("Exportar", fontSize = 12.sp, maxLines = 1, softWrap = false)
                             }
-                        } else if (isImporting) {
-                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
-                        } else {
-                            Button(
-                                onClick = { onReadRadiusBatch(targetsInRadius) },
-                                enabled = targetsInRadius.isNotEmpty() && !isImporting,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text("Leer Radio (${targetsInRadius.size})")
+                            OutlinedButton(onClick = onImportExcelOrCsv, enabled = !isBatchRunning && !isImporting, modifier = Modifier.weight(1f).height(42.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                                Text("Importar Excel", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = { isuReaderCode = ""; showIsuDialog = true }, enabled = !isBatchRunning && !isImporting, modifier = Modifier.weight(1f).height(42.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                                Text("Importar ISU", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                            }
+                            if (isBatchRunning) {
+                                Button(onClick = onCancelBatch, modifier = Modifier.weight(1f).height(42.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                                    Text("Cancelar lectura", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                                }
+                            } else if (isImporting) {
+                                OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f).height(42.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                }
+                            } else {
+                                Button(onClick = { onReadRadiusBatch(targetsInRadius) }, enabled = targetsInRadius.isNotEmpty(), modifier = Modifier.weight(1f).height(42.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                                    Text("Leer rápido (${targetsInRadius.size})", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                                }
                             }
                         }
                     }
@@ -310,14 +298,14 @@ fun RutaMedidoresScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "Radio automático: $radiusMeters m",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                         listOf(10, 20, 50, 100, 250, 500, 1000).forEach { r ->
                             FilterChip(
                                 selected = radiusMeters == r,
                                 onClick = { onRadiusChange(r) },
-                                label = { Text("${r}m") },
+                                label = { Text("${r}m", fontSize = 11.sp) },
                             )
                         }
                     }
