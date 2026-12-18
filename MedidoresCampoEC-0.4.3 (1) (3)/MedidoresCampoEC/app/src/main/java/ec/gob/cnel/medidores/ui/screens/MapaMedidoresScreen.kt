@@ -106,8 +106,8 @@ fun MapaMedidoresScreen(
     var chosen by remember { mutableStateOf<MedidorEntity?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedMeterIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val selectedMeters = remember(valid, selectedMeterIds) { valid.filter { it.numeroSerie in selectedMeterIds } }
     val valid = remember(visibleMeters) { visibleMeters.filter { m -> m.latitud != null && m.longitud != null && m.latitud in -90.0..90.0 && m.longitud in -180.0..180.0 && !(m.latitud == 0.0 && m.longitud == 0.0) } }
+    val selectedMeters = remember(valid, selectedMeterIds) { valid.filter { it.numeroSerie in selectedMeterIds } }
     val green = scopedMeters.count { it.estadoLectura == "LEIDO" }
     val red = scopedMeters.count { it.estadoLectura == "ERROR" }
     val gray = scopedMeters.size - green - red
