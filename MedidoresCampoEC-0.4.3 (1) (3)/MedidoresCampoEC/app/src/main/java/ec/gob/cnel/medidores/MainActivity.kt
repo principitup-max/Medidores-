@@ -244,6 +244,20 @@ fun MedidoresApp() {
     }
 
     LaunchedEffect(Unit) {
+        val launchActivity = context as? android.app.Activity
+        if (launchActivity?.intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+            val attached = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                launchActivity.intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, android.hardware.usb.UsbDevice::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                launchActivity.intent.getParcelableExtra(UsbManager.EXTRA_DEVICE) as? android.hardware.usb.UsbDevice
+            }
+            val adapter = usbAdapters.firstOrNull { it.device.deviceId == attached?.deviceId }
+            if (adapter != null) {
+                if (adapter.hasPermission) selectedUsb = adapter
+                else UsbChipsetRegistry.requestUsbPermission(context, adapter.device)
+            }
+        }
         if (!locationPermissionGranted) permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
         else operatorGps = LocationHelper.getBestLastKnownLocation(context)
     }
