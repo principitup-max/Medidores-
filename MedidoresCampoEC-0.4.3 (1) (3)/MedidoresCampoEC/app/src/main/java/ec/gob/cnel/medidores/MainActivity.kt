@@ -43,6 +43,7 @@ import ec.gob.cnel.medidores.domain.LocationHelper
 import ec.gob.cnel.medidores.domain.MeterReadForegroundService
 import ec.gob.cnel.medidores.domain.ReadSessionEvent
 import ec.gob.cnel.medidores.domain.RouteFileParser
+import ec.gob.cnel.medidores.domain.IsuClient
 import ec.gob.cnel.medidores.protocol.catalog.BrandProfiles
 import ec.gob.cnel.medidores.protocol.catalog.ObisCatalog
 import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier
@@ -107,6 +108,8 @@ fun MedidoresApp() {
     var radiusMeters by remember { mutableIntStateOf(100) }
     var isBatchRunning by remember { mutableStateOf(false) }
     var isImportingCatastro by remember { mutableStateOf(false) }
+    var activeSource by remember { mutableStateOf("EXCEL") }
+    var sourceMenuExpanded by remember { mutableStateOf(false) }
     var batchStatusText by remember { mutableStateOf("") }
     val pcapExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap"),
@@ -140,12 +143,12 @@ fun MedidoresApp() {
         }
         pendingExportDay = null
     }
-    val mruSummaries by dao.observeMruResumenes().collectAsState(initial = emptyList())
-    val porciones by dao.observePorciones().collectAsState(initial = emptyList())
+    val mruSummaries by dao.observeMruResumenesPorOrigen(activeSource).collectAsState(initial = emptyList())
+    val porciones by dao.observePorcionesPorOrigen(activeSource).collectAsState(initial = emptyList())
     var selectedMru by remember { mutableStateOf("") }
     var selectedPorcion by remember { mutableStateOf("") }
-    val routeMeters by dao.observeMedidoresPorMru(selectedMru).collectAsState(initial = emptyList())
-    val allMeters by dao.observeMedidores().collectAsState(initial = emptyList())
+    val routeMeters by dao.observeMedidoresPorMruYOrigen(selectedMru, activeSource).collectAsState(initial = emptyList())
+    val allMeters by dao.observeMedidoresPorOrigen(activeSource).collectAsState(initial = emptyList())
 
     // La cercanía se calcula contra cada medidor individual, no contra el centroide de la MRU.
     // La selección manual desactiva el seguimiento automático hasta volver a pulsar GPS.
@@ -181,9 +184,9 @@ fun MedidoresApp() {
                     val importedCount = withContext(Dispatchers.IO) {
                         database.withTransaction {
                             // Si el Excel falla a mitad de lectura, Room revierte y conserva el catastro anterior.
-                            dao.deleteAllMedidores()
+                            dao.deleteMedidoresPorOrigen("EXCEL")
                             val count = RouteFileParser.parseUriBatches(context, uri, uri.lastPathSegment, batchSize = 250) { batch ->
-                                dao.upsertMedidores(batch)
+                                dao.upsertMedidores(batch.map { it.copy(origen = "EXCEL") })
                                 processed += batch.size
                                 withContext(Dispatchers.Main) {
                                     batchStatusText = "Importando catastro… $processed medidores procesados. No cierres la aplicación."
@@ -193,15 +196,42 @@ fun MedidoresApp() {
                             count
                         }
                     }
+                    activeSource = "EXCEL"
                     selectedMru = ""
                     selectedPorcion = ""
                     autoFollowGps = true
-                    batchStatusText = "Catastro importado correctamente: $importedCount medidores. Buscando el medidor más cercano a tu GPS."
+                    batchStatusText = "Catastro Excel importado correctamente: $importedCount medidores. Buscando el medidor más cercano a tu GPS."
                 } catch (error: Exception) {
                     batchStatusText = "No se pudo importar el catastro: ${error.message ?: "error desconocido"}. El catastro anterior se conserva."
                 } finally {
                     isImportingCatastro = false
                 }
+            }
+        }
+    }
+
+    fun importIsu(readerCode: String) {
+        if (isImportingCatastro || isBatchRunning) return
+        isImportingCatastro = true
+        batchStatusText = "Consultando ISU para el lector $readerCode…"
+        scope.launch {
+            try {
+                val downloaded = withContext(Dispatchers.IO) { IsuClient.download(readerCode) }
+                withContext(Dispatchers.IO) {
+                    database.withTransaction {
+                        dao.deleteMedidoresPorOrigen("ISU")
+                        dao.upsertMedidores(downloaded)
+                    }
+                }
+                activeSource = "ISU"
+                selectedMru = ""
+                selectedPorcion = ""
+                autoFollowGps = true
+                batchStatusText = "ISU descargado correctamente para el lector $readerCode: ${downloaded.size} medidores en ${downloaded.map { it.mru }.distinct().size} MRU."
+            } catch (error: Exception) {
+                batchStatusText = "No se pudo importar ISU: ${error.message ?: "error desconocido"}. Se conserva la descarga ISU anterior."
+            } finally {
+                isImportingCatastro = false
             }
         }
     }
@@ -377,8 +407,22 @@ fun MedidoresApp() {
                         Text("MEDIDORES EC", style = MaterialTheme.typography.titleLarge)
                         Text("RF FIELD SYSTEM  ·  QUICK READ", color = Muted, style = MaterialTheme.typography.labelSmall)
                     }
-                    Surface(color = Color(0xFF153B40), shape = MaterialTheme.shapes.extraLarge) {
-                        Text("1.8.0", color = Cyan, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                    Box {
+                        Surface(color = Color(0xFF153B40), shape = MaterialTheme.shapes.extraLarge) {
+                            TextButton(onClick = { sourceMenuExpanded = true }) {
+                                Text(activeSource, color = Cyan)
+                            }
+                        }
+                        DropdownMenu(expanded = sourceMenuExpanded, onDismissRequest = { sourceMenuExpanded = false }) {
+                            DropdownMenuItem(text = { Text("EXCEL") }, onClick = {
+                                activeSource = "EXCEL"; selectedMru = ""; selectedPorcion = ""; autoFollowGps = false
+                                sourceMenuExpanded = false
+                            })
+                            DropdownMenuItem(text = { Text("ISU") }, onClick = {
+                                activeSource = "ISU"; selectedMru = ""; selectedPorcion = ""; autoFollowGps = false
+                                sourceMenuExpanded = false
+                            })
+                        }
                     }
                 }
             }
@@ -442,7 +486,9 @@ fun MedidoresApp() {
                     isBatchRunning = isBatchRunning,
                     isImporting = isImportingCatastro,
                     batchStatusText = batchStatusText,
+                    activeSource = activeSource,
                     onRefreshGps = { autoFollowGps = true; operatorGps = LocationHelper.getBestLastKnownLocation(context) },
+                    onImportIsu = { code -> importIsu(code) },
                     onImportExcelOrCsv = {
                         routeFileLauncher.launch(
                             arrayOf(
@@ -456,7 +502,7 @@ fun MedidoresApp() {
                             dao.upsertMedidor(
                                 MedidorEntity(
                                     numeroSerie = numero, marcaReferencia = marca, mru = selectedMru,
-                                    porcion = selectedPorcion,
+                                    porcion = selectedPorcion, origen = activeSource,
                                     latitud = lat, longitud = lon, estadoLectura = "PENDIENTE",
                                 ),
                             )
