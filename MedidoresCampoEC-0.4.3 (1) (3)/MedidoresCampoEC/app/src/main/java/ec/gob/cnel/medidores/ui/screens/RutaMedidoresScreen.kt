@@ -313,7 +313,7 @@ fun RutaMedidoresScreen(
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(50, 100, 250, 500, 1000).forEach { r ->
+                        listOf(10, 20, 50, 100, 250, 500, 1000).forEach { r ->
                             FilterChip(
                                 selected = radiusMeters == r,
                                 onClick = { onRadiusChange(r) },
