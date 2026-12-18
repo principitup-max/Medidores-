@@ -323,6 +323,12 @@ fun MedidoresApp() {
             return
         }
         activeJob?.cancel()
+        val retryCount = targets.count { it.estadoLectura == "ERROR" }
+        batchStatusText = if (retryCount > 0) {
+            "Preparando reintento de " + retryCount + " medidor(es)…"
+        } else {
+            "Preparando lectura de " + targets.size + " medidor(es)…"
+        }
         isBatchRunning = true
         activeJob = scope.launch {
             ContextCompat.startForegroundService(
@@ -342,6 +348,7 @@ fun MedidoresApp() {
                     var kwhValue = ""
                     var failed = false
                     val expectedBrand = BrandClassifier.fromReference(meter.marcaReferencia) ?: BrandClassifier.Brand.UNKNOWN
+                    batchStatusText = "Validando protocolo · " + (index + 1) + "/" + targets.size + " · " + meter.numeroSerie
                     // STAR entrega el registro equivalente de energía total como 99.3.0.
                     // La lectura se guarda bajo el OBIS funcional 1.8.0 para conservar
                     // compatibilidad con el listado y el exportador, sin perder decimales.
