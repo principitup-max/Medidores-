@@ -102,14 +102,15 @@ fun MedidoresApp() {
     val hexFrames = remember { mutableStateListOf<HexLogFrame>() }
     var serialConfig by remember { mutableStateOf(SerialConfig()) }
     var usbAdapters by remember { mutableStateOf(UsbChipsetRegistry.scanAdapters(context)) }
-    var selectedUsb by remember { mutableStateOf<DetectedUsbAdapter?>(null) }
+    var selectedUsb by remember { mutableStateOf(usbAdapters.firstOrNull { it.hasPermission }) }
     var operatorGps by remember { mutableStateOf<GpsPoint?>(null) }
     var locationPermissionGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) }
     var autoFollowGps by remember { mutableStateOf(true) }
     var radiusMeters by remember { mutableIntStateOf(100) }
     var isBatchRunning by remember { mutableStateOf(false) }
     var isImportingCatastro by remember { mutableStateOf(false) }
-    var activeSource by remember { mutableStateOf("EXCEL") }
+    val sourcePreferences = remember { context.getSharedPreferences("medidores_ec_preferences", Context.MODE_PRIVATE) }
+    var activeSource by remember { mutableStateOf(sourcePreferences.getString("active_source", "EXCEL") ?: "EXCEL") }
     var sourceMenuExpanded by remember { mutableStateOf(false) }
     var batchStatusText by remember { mutableStateOf("") }
     val pcapExportLauncher = rememberLauncherForActivityResult(
@@ -201,6 +202,7 @@ fun MedidoresApp() {
                         }
                     }
                     activeSource = "EXCEL"
+                    sourcePreferences.edit().putString("active_source", "EXCEL").apply()
                     selectedMru = ""
                     selectedPorcion = ""
                     autoFollowGps = true
@@ -228,6 +230,7 @@ fun MedidoresApp() {
                     }
                 }
                 activeSource = "ISU"
+                sourcePreferences.edit().putString("active_source", "ISU").apply()
                 selectedMru = ""
                 selectedPorcion = ""
                 autoFollowGps = true
@@ -255,9 +258,24 @@ fun MedidoresApp() {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
                 usbAdapters = UsbChipsetRegistry.scanAdapters(context)
-                val selectedId = selectedUsb?.device?.deviceId
-                selectedUsb = usbAdapters.firstOrNull { it.device.deviceId == selectedId }
+                val attachedDevice = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, android.hardware.usb.UsbDevice::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(UsbManager.EXTRA_DEVICE) as? android.hardware.usb.UsbDevice
+                }
+                val preferredId = attachedDevice?.deviceId ?: selectedUsb?.device?.deviceId
+                selectedUsb = usbAdapters.firstOrNull { it.device.deviceId == preferredId && it.hasPermission }
                     ?: usbAdapters.firstOrNull { it.hasPermission }
+                if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+                    val newlyAttached = usbAdapters.firstOrNull { it.device.deviceId == attachedDevice?.deviceId }
+                        ?: usbAdapters.lastOrNull()
+                    if (newlyAttached != null && !newlyAttached.hasPermission) {
+                        UsbChipsetRegistry.requestUsbPermission(context, newlyAttached.device)
+                    } else if (newlyAttached != null) {
+                        selectedUsb = newlyAttached
+                    }
+                }
             }
         }
         val filter = IntentFilter().apply {
@@ -341,19 +359,15 @@ fun MedidoresApp() {
         )
         if (!adapter.hasPermission) throw IllegalStateException("Falta conceder permiso USB al adaptador.")
         return Jn106Transport(UsbSerialTransport(context, driver) { direction, bytes ->
-            if (hexMonitorEnabled) {
-                val snapshot = bytes.copyOf()
-                val hex = snapshot.joinToString(" ") { "%02X".format(it) }
-                val ascii = snapshot.joinToString("") { b ->
-                    val value = b.toInt() and 0xFF
-                    if (value in 32..126) value.toChar().toString() else "."
-                }
-                scope.launch(Dispatchers.Main) {
-                    if (hexMonitorEnabled) {
-                        if (hexFrames.size >= 5000) hexFrames.removeAt(hexFrames.lastIndex)
-                        hexFrames.add(0, HexLogFrame(direction, hex, ascii, "USB serial real · " + snapshot.size + " bytes"))
-                    }
-                }
+            val snapshot = bytes.copyOf()
+            val hex = snapshot.joinToString(" ") { "%02X".format(it) }
+            val ascii = snapshot.joinToString("") { b ->
+                val value = b.toInt() and 0xFF
+                if (value in 32..126) value.toChar().toString() else "."
+            }
+            scope.launch(Dispatchers.Main) {
+                if (hexFrames.size >= 5000) hexFrames.removeAt(hexFrames.lastIndex)
+                hexFrames.add(0, HexLogFrame(direction, hex, ascii, "USB serial real · " + snapshot.size + " bytes"))
             }
         })
     }
@@ -509,11 +523,15 @@ fun MedidoresApp() {
                         }
                         DropdownMenu(expanded = sourceMenuExpanded, onDismissRequest = { sourceMenuExpanded = false }) {
                             DropdownMenuItem(text = { Text("EXCEL") }, onClick = {
-                                activeSource = "EXCEL"; selectedMru = ""; selectedPorcion = ""; autoFollowGps = false
+                                activeSource = "EXCEL"
+                sourcePreferences.edit().putString("active_source", "EXCEL").apply()
+                selectedMru = ""; selectedPorcion = ""; autoFollowGps = false
                                 sourceMenuExpanded = false
                             })
                             DropdownMenuItem(text = { Text("ISU") }, onClick = {
-                                activeSource = "ISU"; selectedMru = ""; selectedPorcion = ""; autoFollowGps = false
+                                activeSource = "ISU"
+                sourcePreferences.edit().putString("active_source", "ISU").apply()
+                selectedMru = ""; selectedPorcion = ""; autoFollowGps = false
                                 sourceMenuExpanded = false
                             })
                         }
@@ -597,7 +615,7 @@ fun MedidoresApp() {
                             dao.upsertMedidor(
                                 MedidorEntity(
                                     numeroSerie = numero, marcaReferencia = marca, mru = selectedMru,
-                                    porcion = selectedPorcion, origen = activeSource,
+                                    porcion = selectedPorcion, origen = "MANUAL",
                                     latitud = lat, longitud = lon, estadoLectura = "PENDIENTE",
                                 ),
                             )
