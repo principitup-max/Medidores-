@@ -557,6 +557,7 @@ fun MedidoresApp() {
                     selectedMru = selectedMru,
                     operatorGps = operatorGps,
                     onReadMeter = { startBatchRouteRead(listOf(it)) },
+                    onReadMeters = { startBatchRouteRead(it) },
                     onRefreshGps = { autoFollowGps = true; operatorGps = LocationHelper.getBestLastKnownLocation(context) },
                     onSelectMru = { selectedMru = it; selectedPorcion = ""; autoFollowGps = false },
                     isBatchRunning = isBatchRunning,
