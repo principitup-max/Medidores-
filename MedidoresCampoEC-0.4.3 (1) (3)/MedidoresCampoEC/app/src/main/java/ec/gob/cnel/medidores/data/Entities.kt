@@ -46,6 +46,7 @@ data class MedidorEntity(
     val direccionServicio: String = "",
     val mru: String = "",
     val porcion: String = "",
+    val origen: String = "EXCEL",
     val latitud: Double? = null,
     val longitud: Double? = null,
     val estadoLectura: String = "PENDIENTE",
@@ -125,8 +126,20 @@ interface MedidorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMedidores(medidores: List<MedidorEntity>)
 
-    @Query("SELECT * FROM medidores ORDER BY numeroSerie ASC")
-    fun observeMedidores(): Flow<List<MedidorEntity>>
+    @Query("SELECT * FROM medidores WHERE origen = :origen ORDER BY numeroSerie ASC")
+    fun observeMedidoresPorOrigen(origen: String): Flow<List<MedidorEntity>>
+
+    @Query("DELETE FROM medidores WHERE origen = :origen")
+    suspend fun deleteMedidoresPorOrigen(origen: String)
+
+    @Query("SELECT DISTINCT porcion FROM medidores WHERE origen = :origen ORDER BY porcion")
+    fun observePorcionesPorOrigen(origen: String): Flow<List<String>>
+
+    @Query("SELECT mru, AVG(latitud) AS latitud, AVG(longitud) AS longitud, COUNT(*) AS cantidad, SUM(CASE WHEN latitud IS NULL OR longitud IS NULL THEN 1 ELSE 0 END) AS sinCoordenadas FROM medidores WHERE origen = :origen GROUP BY mru ORDER BY mru ASC")
+    fun observeMruResumenesPorOrigen(origen: String): Flow<List<MruResumen>>
+
+    @Query("SELECT * FROM medidores WHERE mru = :mru AND origen = :origen ORDER BY numeroSerie ASC")
+    fun observeMedidoresPorMruYOrigen(mru: String, origen: String): Flow<List<MedidorEntity>>
 
     @Query("DELETE FROM medidores")
     suspend fun deleteAllMedidores()
@@ -209,7 +222,7 @@ interface MedidorDao {
         EscrituraEntity::class,
         BitacoraEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -220,6 +233,12 @@ abstract class AppDatabase : RoomDatabase() {
         private var INSTANCE: AppDatabase? = null
 
         private val MIGRATIONS: Array<Migration> = arrayOf(
+            object : Migration(7, 8) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN origen TEXT NOT NULL DEFAULT 'EXCEL'")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS index_medidores_origen_mru ON medidores(origen, mru)")
+                }
+            },
             object : Migration(6, 7) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("CREATE INDEX IF NOT EXISTS index_medidores_mru ON medidores(mru)")
