@@ -253,6 +253,7 @@ fun MedidoresApp() {
                 usbAdapters = UsbChipsetRegistry.scanAdapters(context)
                 val selectedId = selectedUsb?.device?.deviceId
                 selectedUsb = usbAdapters.firstOrNull { it.device.deviceId == selectedId }
+                    ?: usbAdapters.firstOrNull { it.hasPermission }
             }
         }
         val filter = IntentFilter().apply {
@@ -468,6 +469,7 @@ fun MedidoresApp() {
                         usbAdapters = UsbChipsetRegistry.scanAdapters(context)
                         val id = selectedUsb?.device?.deviceId
                         selectedUsb = usbAdapters.firstOrNull { it.device.deviceId == id }
+                            ?: usbAdapters.firstOrNull { it.hasPermission }
                     },
                     onRequestUsbPermission = { UsbChipsetRegistry.requestUsbPermission(context, it.device) },
                     onSelectUsb = { selectedUsb = it },
