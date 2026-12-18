@@ -129,19 +129,19 @@ interface MedidorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMedidores(medidores: List<MedidorEntity>)
 
-    @Query("SELECT * FROM medidores WHERE origen = :origen ORDER BY numeroSerie ASC")
+    @Query("SELECT * FROM medidores WHERE origen = :origen OR origen = 'MANUAL' ORDER BY numeroSerie ASC")
     fun observeMedidoresPorOrigen(origen: String): Flow<List<MedidorEntity>>
 
     @Query("DELETE FROM medidores WHERE origen = :origen")
     suspend fun deleteMedidoresPorOrigen(origen: String)
 
-    @Query("SELECT DISTINCT porcion FROM medidores WHERE origen = :origen ORDER BY porcion")
+    @Query("SELECT DISTINCT porcion FROM medidores WHERE origen = :origen OR origen = 'MANUAL' ORDER BY porcion")
     fun observePorcionesPorOrigen(origen: String): Flow<List<String>>
 
-    @Query("SELECT mru, AVG(latitud) AS latitud, AVG(longitud) AS longitud, COUNT(*) AS cantidad, SUM(CASE WHEN latitud IS NULL OR longitud IS NULL THEN 1 ELSE 0 END) AS sinCoordenadas FROM medidores WHERE origen = :origen GROUP BY mru ORDER BY mru ASC")
+    @Query("SELECT mru, AVG(latitud) AS latitud, AVG(longitud) AS longitud, COUNT(*) AS cantidad, SUM(CASE WHEN latitud IS NULL OR longitud IS NULL THEN 1 ELSE 0 END) AS sinCoordenadas FROM medidores WHERE origen = :origen OR origen = 'MANUAL' GROUP BY mru ORDER BY mru ASC")
     fun observeMruResumenesPorOrigen(origen: String): Flow<List<MruResumen>>
 
-    @Query("SELECT * FROM medidores WHERE mru = :mru AND origen = :origen ORDER BY numeroSerie ASC")
+    @Query("SELECT * FROM medidores WHERE mru = :mru AND (origen = :origen OR origen = 'MANUAL') ORDER BY numeroSerie ASC")
     fun observeMedidoresPorMruYOrigen(mru: String, origen: String): Flow<List<MedidorEntity>>
 
     @Query("DELETE FROM medidores")
