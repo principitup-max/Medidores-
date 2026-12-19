@@ -55,6 +55,15 @@ data class MedidorEntity(
     val estadoLectura: String = "PENDIENTE",
     val ultimoValorPrincipal: String = "",
     val ultimaLecturaMs: Long = 0L,
+    @ColumnInfo(defaultValue = "''") val isuEmpresa: String = "",
+    @ColumnInfo(defaultValue = "''") val isuDia: String = "",
+    @ColumnInfo(defaultValue = "''") val isuRuta: String = "",
+    @ColumnInfo(defaultValue = "''") val isuTipoCliente: String = "",
+    @ColumnInfo(defaultValue = "''") val isuIdDocumento: String = "",
+    @ColumnInfo(defaultValue = "''") val isuCifra: String = "",
+    @ColumnInfo(defaultValue = "''") val isuLecturaMaxima: String = "",
+    @ColumnInfo(defaultValue = "''") val isuLecturaAnterior: String = "",
+    @ColumnInfo(defaultValue = "0") val isuEnviado: Boolean = false,
 )
 
 @Entity(
@@ -225,7 +234,7 @@ interface MedidorDao {
         EscrituraEntity::class,
         BitacoraEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -236,6 +245,19 @@ abstract class AppDatabase : RoomDatabase() {
         private var INSTANCE: AppDatabase? = null
 
         private val MIGRATIONS: Array<Migration> = arrayOf(
+            object : Migration(8, 9) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN isuEmpresa TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN isuDia TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN isuRuta TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN isuTipoCliente TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN isuIdDocumento TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN isuCifra TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN isuLecturaMaxima TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN isuLecturaAnterior TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN isuEnviado INTEGER NOT NULL DEFAULT 0")
+                }
+            },
             object : Migration(7, 8) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("CREATE TABLE medidores_new (numeroSerie TEXT NOT NULL, marcaReferencia TEXT NOT NULL, marcaDetectada TEXT NOT NULL, prefijoIdentificacion TEXT NOT NULL, subtipoJnm TEXT, cuenta TEXT NOT NULL, nombreCliente TEXT NOT NULL, direccionServicio TEXT NOT NULL, mru TEXT NOT NULL, porcion TEXT NOT NULL, origen TEXT NOT NULL DEFAULT 'EXCEL', latitud REAL, longitud REAL, estadoLectura TEXT NOT NULL, ultimoValorPrincipal TEXT NOT NULL, ultimaLecturaMs INTEGER NOT NULL, PRIMARY KEY(numeroSerie, origen))")
