@@ -92,7 +92,15 @@ object IsuUploadClient {
     }
 
     private fun normalizeNumber(raw: String): String {
-        val parsed = raw.trim().replace(",", ".").toBigDecimalOrNull()
+        // El lector IEC puede devolver el valor OBIS acompañado por la unidad,
+        // por ejemplo "005527.13*kWh" o "002531.22+kVWh".
+        // ISU recibe únicamente el componente numérico.
+        val match = Regex(
+            """^\\s*([+-]?\\d+(?:[.,]\\d+)?)\\s*(?:[+*]?\\s*k?V?Wh)?\\s*$""",
+            RegexOption.IGNORE_CASE,
+        ).matchEntire(raw)
+            ?: throw IllegalArgumentException("La lectura '$raw' no tiene un formato numérico reconocido.")
+        val parsed = match.groupValues[1].replace(",", ".").toBigDecimalOrNull()
             ?: throw IllegalArgumentException("La lectura '$raw' no es numérica.")
         return parsed.stripTrailingZeros().toPlainString()
     }
