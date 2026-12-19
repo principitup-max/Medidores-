@@ -585,11 +585,13 @@ fun RutaMedidoresScreen(
         }
     }
 
+}
+
 /** Indicador local de rango ISU. No forma parte de la trama enviada al servidor. */
 private fun isuReadingRangeFlag(meter: MedidorEntity): String? {
     val raw = meter.ultimoValorPrincipal.substringAfter("1.8.0=", "").trim()
     val match = Regex(
-        """^\\s*([+-]?\\d+(?:[.,]\\d+)?)\\s*(?:[+*]?\\s*k?V?Wh)?\\s*$""",
+        """^\s*([+-]?\d+(?:[.,]\d+)?)\s*(?:[+*]?\s*k?V?Wh)?\s*$""",
         RegexOption.IGNORE_CASE,
     ).matchEntire(raw) ?: return null
     val current = match.groupValues[1].replace(",", ".").toBigDecimalOrNull()
@@ -604,6 +606,4 @@ private fun isuReadingRangeFlag(meter: MedidorEntity): String? {
         maximum != null && current > maximum -> "M"
         else -> "OK"
     }
-}
-
 }
