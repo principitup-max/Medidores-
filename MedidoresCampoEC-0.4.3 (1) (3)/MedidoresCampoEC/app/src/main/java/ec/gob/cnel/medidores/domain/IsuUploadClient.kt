@@ -96,7 +96,7 @@ object IsuUploadClient {
         // por ejemplo "005527.13*kWh" o "002531.22+kVWh".
         // ISU recibe únicamente el componente numérico.
         val match = Regex(
-            """^\\s*([+-]?\\d+(?:[.,]\\d+)?)\\s*(?:[+*]?\\s*k?V?Wh)?\\s*$""",
+            """^\s*([+-]?\d+(?:[.,]\d+)?)\s*(?:[+*]?\s*k?V?Wh)?\s*$""",
             RegexOption.IGNORE_CASE,
         ).matchEntire(raw)
             ?: throw IllegalArgumentException("La lectura '$raw' no tiene un formato numérico reconocido.")
