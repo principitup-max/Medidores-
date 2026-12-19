@@ -77,6 +77,14 @@ object IsuClient {
                         latitud = lat,
                         longitud = lon,
                         estadoLectura = "PENDIENTE",
+                        isuEmpresa = value("empresa"),
+                        isuDia = value("dia"),
+                        isuRuta = value("ruta"),
+                        isuTipoCliente = value("tipoCliente"),
+                        isuIdDocumento = value("idDocumento"),
+                        isuCifra = value("cifra"),
+                        isuLecturaMaxima = value("lecturaMaxima"),
+                        isuLecturaAnterior = value("lecturaAnterior"),
                     )
                 }.distinctBy { it.numeroSerie }
             if (result.isEmpty()) throw IllegalStateException("El código $reader no tiene medidores asignados en ISU.")
