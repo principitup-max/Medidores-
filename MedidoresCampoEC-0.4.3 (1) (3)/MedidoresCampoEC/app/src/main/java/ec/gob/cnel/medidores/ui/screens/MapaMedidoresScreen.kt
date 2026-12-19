@@ -104,12 +104,16 @@ fun MapaMedidoresScreen(
     }
     var showAllProgress by remember { mutableStateOf(false) }
     val visibleMeters = remember(scopedMeters, operatorGps, radiusMeters, showAllProgress) {
-        if (showAllProgress || operatorGps == null) scopedMeters
-        else scopedMeters.filter { meter ->
-            val lat = meter.latitud
-            val lon = meter.longitud
-            lat != null && lon != null &&
-                RouteFileParser.distanceMeters(operatorGps.latitude, operatorGps.longitude, lat, lon) <= radiusMeters
+        if (showAllProgress) scopedMeters
+        else {
+            val here = operatorGps
+            if (here == null) emptyList()
+            else scopedMeters.filter { meter ->
+                val lat = meter.latitud
+                val lon = meter.longitud
+                lat != null && lon != null &&
+                    RouteFileParser.distanceMeters(here.latitude, here.longitude, lat, lon) <= radiusMeters
+            }
         }
     }
     val file = remember { File(context.filesDir, "ecuador.map") }
