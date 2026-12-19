@@ -102,7 +102,8 @@ object IsuUploadClient {
             ?: throw IllegalArgumentException("La lectura '$raw' no tiene un formato numérico reconocido.")
         val parsed = match.groupValues[1].replace(",", ".").toBigDecimalOrNull()
             ?: throw IllegalArgumentException("La lectura '$raw' no es numérica.")
-        return parsed.stripTrailingZeros().toPlainString()
+        // ISU debe recibir la lectura entera: descartar decimales sin redondear.
+        return parsed.toBigInteger().toString()
     }
 
     private fun String.toDecimalOrNull(): BigDecimal? =
