@@ -17,6 +17,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import ec.gob.cnel.medidores.data.MedidorEntity
 import ec.gob.cnel.medidores.data.MruResumen
 import ec.gob.cnel.medidores.domain.GpsPoint
+import ec.gob.cnel.medidores.domain.RouteFileParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
@@ -93,11 +94,24 @@ fun MapaMedidoresScreen(
     meters: List<MedidorEntity>, mruSummaries: List<MruResumen>, selectedMru: String,
     operatorGps: GpsPoint?, onReadMeter: (MedidorEntity) -> Unit, onRefreshGps: () -> Unit, onSelectMru: (String) -> Unit,
     isBatchRunning: Boolean, statusText: String, onReadMeters: (List<MedidorEntity>) -> Unit,
+    radiusMeters: Int, selectedPorcion: String, onRefreshGps: () -> Unit,
 ) {
     val context = LocalContext.current
     var selectedMrus by remember(selectedMru) { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
-    val scopedMeters = remember(meters, selectedMrus) { if (selectedMrus.isEmpty()) meters else meters.filter { it.mru in selectedMrus } }
-    val visibleMeters = remember(scopedMeters) { scopedMeters }
+    val scopedMeters = remember(meters, selectedMrus, selectedPorcion) {
+        (if (selectedMrus.isEmpty()) meters else meters.filter { it.mru in selectedMrus })
+            .let { list -> if (selectedPorcion.isBlank()) list else list.filter { it.porcion.trim() == selectedPorcion.trim() } }
+    }
+    var showAllProgress by remember { mutableStateOf(false) }
+    val visibleMeters = remember(scopedMeters, operatorGps, radiusMeters, showAllProgress) {
+        if (showAllProgress || operatorGps == null) scopedMeters
+        else scopedMeters.filter { meter ->
+            val lat = meter.latitud
+            val lon = meter.longitud
+            lat != null && lon != null &&
+                RouteFileParser.distanceMeters(operatorGps.latitude, operatorGps.longitude, lat, lon) <= radiusMeters
+        }
+    }
     val file = remember { File(context.filesDir, "ecuador.map") }
     var ready by remember { mutableStateOf(file.exists() && file.length() > 1_000_000L) }
     var downloading by remember { mutableStateOf(false) }
@@ -111,16 +125,29 @@ fun MapaMedidoresScreen(
     val green = scopedMeters.count { it.estadoLectura == "LEIDO" }
     val red = scopedMeters.count { it.estadoLectura == "ERROR" }
     val gray = scopedMeters.size - green - red
+    val visibleGreen = visibleMeters.count { it.estadoLectura == "LEIDO" }
+    val visibleRed = visibleMeters.count { it.estadoLectura == "ERROR" }
+    val visibleGray = visibleMeters.size - visibleGreen - visibleRed
 
     Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("MAPA OFFLINE · ${if (selectedMru.isBlank()) "Todas las MRU" else "MRU $selectedMru"}", style = MaterialTheme.typography.titleMedium)
-        Text("● $green leídos     ● $red errores     ● $gray pendientes", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            OutlinedButton(onClick = { showAllProgress = !showAllProgress }) {
+                Text(if (showAllProgress) "Volver a mi radio" else "Ver avance total")
+            }
+            Text(if (showAllProgress) "$green leídos · $red errores · $gray pendientes" else "Radio " + radiusMeters + " m · " + visibleGreen + " leídos · " + visibleRed + " errores · " + visibleGray + " pendientes", style = MaterialTheme.typography.bodySmall)
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(mruSummaries, key = { it.mru }) { item ->
                 FilterChip(selected = item.mru in selectedMrus, onClick = { val next = if (item.mru in selectedMrus) selectedMrus - item.mru else selectedMrus + item.mru; selectedMrus = next; onSelectMru(next.firstOrNull().orEmpty()) }, label = { Text(item.mru) })
             }
         }
-        Text(if (selectedMrus.isEmpty()) "Mostrando todas las MRU" else "MRU seleccionadas: ${selectedMrus.size}", style = MaterialTheme.typography.bodySmall)
+        Text(
+            (if (selectedMrus.isEmpty()) "Todas las MRU" else "MRU seleccionadas: " + selectedMrus.size) +
+                (if (selectedPorcion.isNotBlank()) " · Porción " + selectedPorcion else "") +
+                (if (!showAllProgress && operatorGps == null) " · GPS no disponible: mostrando registros de la MRU" else ""),
+            style = MaterialTheme.typography.bodySmall
+        )
         if (!ready) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -253,7 +280,7 @@ fun MapaMedidoresScreen(
                 ) { Text("Leer (" + selectedMeters.size + ")") }
             }
             if (selectionMode) {
-                Text("Toca puntos para agregarlos o arrastra un cuadro sobre el sector. Se incluyen coordenadas repetidas.", style = MaterialTheme.typography.bodySmall)
+                Text("Selecciona medidores tocando sus puntos. Puedes seguir moviendo y acercando el mapa normalmente.", style = MaterialTheme.typography.bodySmall)
             }
             AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
@@ -283,6 +310,8 @@ fun MapaMedidoresScreen(
                     }
                     state.onBoxGroup = { group -> selectedMeterIds = selectedMeterIds + group.map { it.numeroSerie } }
                     if (map is SelectionMapView) {
+                        var downX = 0f
+                        var downY = 0f
                         map.setOnTouchListener { _, event ->
                             if (!state.selectionMode) {
                                 map.selectionRect = null
@@ -290,55 +319,30 @@ fun MapaMedidoresScreen(
                             }
                             when (event.actionMasked) {
                                 MotionEvent.ACTION_DOWN -> {
-                                    map.selectionRect = RectF(event.x, event.y, event.x, event.y)
-                                    true
-                                }
-                                MotionEvent.ACTION_MOVE -> {
-                                    map.selectionRect?.let { it.right = event.x; it.bottom = event.y }
-                                    map.invalidate()
-                                    true
+                                    downX = event.x
+                                    downY = event.y
                                 }
                                 MotionEvent.ACTION_UP -> {
-                                    val rect = map.selectionRect
-                                    if (rect != null) {
-                                        val left = minOf(rect.left, rect.right)
-                                        val right = maxOf(rect.left, rect.right)
-                                        val top = minOf(rect.top, rect.bottom)
-                                        val bottom = maxOf(rect.top, rect.bottom)
-                                        val dragged = (right - left) > 12f || (bottom - top) > 12f
-                                        if (dragged) {
-                                            val inside = state.selectableMeters.filter { meter ->
-                                                val point = mapScreenPoint(map, meter.latitud!!, meter.longitud!!)
-                                                point.first >= left && point.first <= right && point.second >= top && point.second <= bottom
+                                    val moved = kotlin.math.hypot((event.x - downX).toDouble(), (event.y - downY).toDouble())
+                                    if (moved < 12.0) {
+                                        val nearest = state.selectableMeters.map { meter ->
+                                            val point = mapScreenPoint(map, meter.latitud!!, meter.longitud!!)
+                                            val dx = point.first - event.x
+                                            val dy = point.second - event.y
+                                            Pair(meter, dx * dx + dy * dy)
+                                        }.filter { it.second <= 42.0 * 42.0 }.minByOrNull { it.second }?.first
+                                        if (nearest != null) {
+                                            val group = state.selectableMeters.filter {
+                                                kotlin.math.abs(it.latitud!! - nearest.latitud!!) < 0.0000001 &&
+                                                    kotlin.math.abs(it.longitud!! - nearest.longitud!!) < 0.0000001
                                             }
-                                            state.onBoxGroup?.invoke(inside)
-                                        } else {
-                                            val nearest = state.selectableMeters.map { meter ->
-                                                val point = mapScreenPoint(map, meter.latitud!!, meter.longitud!!)
-                                                val dx = point.first - event.x
-                                                val dy = point.second - event.y
-                                                Pair(meter, dx * dx + dy * dy)
-                                            }.filter { it.second <= 42.0 * 42.0 }.minByOrNull { it.second }?.first
-                                            if (nearest != null) {
-                                                val group = state.selectableMeters.filter {
-                                                    kotlin.math.abs(it.latitud!! - nearest.latitud!!) < 0.0000001 &&
-                                                        kotlin.math.abs(it.longitud!! - nearest.longitud!!) < 0.0000001
-                                                }
-                                                state.onTapGroup?.invoke(group)
-                                            }
+                                            state.onTapGroup?.invoke(group)
                                         }
                                     }
-                                    map.selectionRect = null
-                                    map.invalidate()
-                                    true
                                 }
-                                MotionEvent.ACTION_CANCEL -> {
-                                    map.selectionRect = null
-                                    map.invalidate()
-                                    true
-                                }
-                                else -> true
+                                MotionEvent.ACTION_CANCEL -> map.selectionRect = null
                             }
+                            false
                         }
                     }
                     var changed = false
@@ -418,7 +422,7 @@ fun MapaMedidoresScreen(
             )
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRefreshGps) { Text("Actualizar GPS") }
-                Text("Con coordenadas: ${valid.size}/${visibleMeters.size}", style = MaterialTheme.typography.bodySmall)
+                Text("En mapa: " + valid.size + "/" + visibleMeters.size, style = MaterialTheme.typography.bodySmall)
             }
             Text("Medidores de esta selección · toca uno para leer", style = MaterialTheme.typography.titleSmall)
             LazyColumn(Modifier.heightIn(max = 210.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
