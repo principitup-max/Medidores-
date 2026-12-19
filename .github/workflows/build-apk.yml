@@ -61,3 +61,5 @@ jobs:
 # Rebuild tras corrección de GPS, MRU y porción.
 
 # Rebuild after transactional catalog persistence and selector performance fixes.
+
+# Rebuild tras corregir el retorno de la respuesta SOAP ISU.
