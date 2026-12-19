@@ -44,6 +44,7 @@ import ec.gob.cnel.medidores.domain.MeterReadForegroundService
 import ec.gob.cnel.medidores.domain.ReadSessionEvent
 import ec.gob.cnel.medidores.domain.RouteFileParser
 import ec.gob.cnel.medidores.domain.IsuClient
+import ec.gob.cnel.medidores.domain.IsuUploadClient
 import ec.gob.cnel.medidores.protocol.catalog.BrandProfiles
 import ec.gob.cnel.medidores.protocol.catalog.ObisCatalog
 import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier
@@ -553,6 +554,47 @@ fun MedidoresApp() {
                     activeSource = activeSource,
                     onRefreshGps = { autoFollowGps = true; operatorGps = LocationHelper.getBestLastKnownLocation(context) },
                     onImportIsu = { code -> importIsu(code) },
+                    onSendIsu = { metersToSend ->
+                        if (isImportingCatastro || isBatchRunning) {
+                            batchStatusText = "Espera a que termine el proceso actual."
+                        } else if (metersToSend.isEmpty()) {
+                            batchStatusText = "No hay lecturas ISU pendientes de envío en esta MRU/porción."
+                        } else {
+                            val readerCode = sourcePreferences.getString("isu_reader_code", "").orEmpty()
+                            if (readerCode.isBlank()) {
+                                batchStatusText = "Falta el código del lector. Vuelve a descargar la asignación ISU."
+                            } else {
+                                isImportingCatastro = true
+                                batchStatusText = "Enviando ${metersToSend.size} lectura(s) directamente a ISU…"
+                                scope.launch {
+                                    var accepted = 0
+                                    val failures = mutableListOf<String>()
+                                    try {
+                                        for ((index, meter) in metersToSend.withIndex()) {
+                                            try {
+                                                val reading = meter.ultimoValorPrincipal.substringAfter("1.8.0=", "")
+                                                withContext(Dispatchers.IO) {
+                                                    IsuUploadClient.uploadReading(meter, reading, readerCode)
+                                                }
+                                                dao.upsertMedidor(meter.copy(isuEnviado = true))
+                                                accepted++
+                                            } catch (error: Exception) {
+                                                failures += "${meter.numeroSerie}: ${error.message ?: "error"}"
+                                            }
+                                            batchStatusText = "Envío ISU ${index + 1}/${metersToSend.size} · $accepted aceptadas · ${failures.size} errores"
+                                        }
+                                        batchStatusText = if (failures.isEmpty()) {
+                                            "ISU recibió $accepted lectura(s). Quedaron marcadas como enviadas."
+                                        } else {
+                                            "ISU aceptó $accepted lectura(s); ${failures.size} fallaron. " + failures.take(3).joinToString(" | ")
+                                        }
+                                    } finally {
+                                        isImportingCatastro = false
+                                    }
+                                }
+                            }
+                        }
+                    },
                     onImportExcelOrCsv = {
                         routeFileLauncher.launch(
                             arrayOf(
