@@ -227,7 +227,10 @@ fun MedidoresApp() {
                     }
                 }
                 activeSource = "ISU"
-                sourcePreferences.edit().putString("active_source", "ISU").apply()
+                sourcePreferences.edit()
+                    .putString("active_source", "ISU")
+                    .putString("isu_reader_code", readerCode.trim())
+                    .apply()
                 selectedMru = ""
                 selectedPorcion = ""
                 autoFollowGps = true
