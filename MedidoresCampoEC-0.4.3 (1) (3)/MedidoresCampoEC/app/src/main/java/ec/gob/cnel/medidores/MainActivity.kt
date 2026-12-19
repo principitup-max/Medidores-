@@ -436,6 +436,7 @@ fun MedidoresApp() {
                             estadoLectura = if (failed) "ERROR" else "LEIDO",
                             ultimoValorPrincipal = if (kwhValue.isNotBlank()) "1.8.0=$kwhValue" else meter.ultimoValorPrincipal,
                             ultimaLecturaMs = if (kwhValue.isNotBlank()) System.currentTimeMillis() else meter.ultimaLecturaMs,
+                            isuEnviado = if (kwhValue.isNotBlank()) false else meter.isuEnviado,
                         ),
                     )
                     if (failed) errors++ else ok++
