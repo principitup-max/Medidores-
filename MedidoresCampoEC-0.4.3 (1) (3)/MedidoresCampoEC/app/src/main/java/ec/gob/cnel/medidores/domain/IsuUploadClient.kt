@@ -81,7 +81,7 @@ object IsuUploadClient {
                 ?.replace("&amp;", "&")?.replace("&#64;", "@")
                 ?.replace("&lt;", "<")?.replace("&gt;", ">")
                 ?: throw IllegalStateException("ISU no devolvió el bloque <return>.")
-            when {
+            return when {
                 response.contains("@EG", ignoreCase = true) -> throw IllegalStateException("ISU rechazó la lectura: $response")
                 response.contains("@NT", ignoreCase = true) -> UploadResult(response)
                 else -> throw IllegalStateException("Respuesta ISU no reconocida: $response")
