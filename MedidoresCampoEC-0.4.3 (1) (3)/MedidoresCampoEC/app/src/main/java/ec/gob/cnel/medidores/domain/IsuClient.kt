@@ -3,6 +3,7 @@ package ec.gob.cnel.medidores.domain
 import ec.gob.cnel.medidores.data.MedidorEntity
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.zip.GZIPInputStream
 
 /** Cliente de descarga de solo lectura ISU. La conexión CNEL permanece oculta en la interfaz. */
 object IsuClient {
@@ -34,7 +35,13 @@ object IsuClient {
         try {
             connection.outputStream.use { it.write(soap.toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val rawStream = if (status in 200..299) connection.inputStream else connection.errorStream
+            // HttpURLConnection no descomprime gzip automáticamente como requests en el visor de PC.
+            val stream = if (connection.contentEncoding.equals("gzip", ignoreCase = true) && rawStream != null) {
+                GZIPInputStream(rawStream)
+            } else {
+                rawStream
+            }
             val xml = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (status !in 200..299) throw IllegalStateException("ISU respondió HTTP $status: " + xml.take(250))
             val rawReturn = Regex("<return>(.*?)</return>", RegexOption.DOT_MATCHES_ALL)
