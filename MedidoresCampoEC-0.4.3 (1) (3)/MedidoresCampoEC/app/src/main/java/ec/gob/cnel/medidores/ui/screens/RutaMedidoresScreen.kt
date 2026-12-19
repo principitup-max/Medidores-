@@ -67,6 +67,7 @@ fun RutaMedidoresScreen(
     onRefreshGps: () -> Unit,
     onImportExcelOrCsv: () -> Unit,
     onImportIsu: (String) -> Unit,
+    onSendIsu: (List<MedidorEntity>) -> Unit,
     onAddManualMeter: (numero: String, marca: String, lat: Double?, lon: Double?) -> Unit,
     onUpdateMeterBrand: (MedidorEntity, String) -> Unit,
     onReadSingleMeter: (MedidorEntity) -> Unit,
@@ -129,6 +130,7 @@ fun RutaMedidoresScreen(
     val brandChoices = listOf("AUTO", "STAR", "STAR34", "NINGBO", "JIANAN", "SANXING", "WASION", "XLE", "SUNRISE")
 
     val visibleMeters = remember(meters, selectedPorcion) { if (selectedPorcion.isBlank()) meters else meters.filter { it.porcion.trim() == selectedPorcion } }
+    val pendingIsuUploads = remember(visibleMeters) { visibleMeters.filter { it.origen == "ISU" && it.estadoLectura == "LEIDO" && !it.isuEnviado && it.ultimoValorPrincipal.startsWith("1.8.0=") } }
 
     val missingCoordsCount = visibleMeters.count { meter ->
         meter.latitud == null || meter.longitud == null ||
@@ -289,6 +291,21 @@ fun RutaMedidoresScreen(
                                     Text("Leer rápido (${targetsInRadius.size})", fontSize = 12.sp, maxLines = 1, softWrap = false)
                                 }
                             }
+                        }
+                        if (activeSource == "ISU") {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Button(
+                                onClick = { onSendIsu(pendingIsuUploads) },
+                                enabled = !isBatchRunning && !isImporting && pendingIsuUploads.isNotEmpty(),
+                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                            ) {
+                                Text("Enviar a ISU (${pendingIsuUploads.size})", fontSize = 13.sp, maxLines = 1)
+                            }
+                            Text(
+                                "Envía directamente las lecturas 1.8.0 guardadas de esta MRU/porción. Las ya aceptadas no se vuelven a enviar.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
 
