@@ -623,6 +623,9 @@ fun MedidoresApp() {
                     onSelectMru = { selectedMru = it; selectedPorcion = ""; autoFollowGps = false },
                     isBatchRunning = isBatchRunning,
                     statusText = batchStatusText,
+                    radiusMeters = radiusMeters,
+                    selectedPorcion = selectedPorcion,
+                    onRefreshGps = { autoFollowGps = true; operatorGps = LocationHelper.getBestLastKnownLocation(context) },
                 )
                 3 -> ClockWritePlaceholder()
                 4 -> DiagnosticoScreen(
