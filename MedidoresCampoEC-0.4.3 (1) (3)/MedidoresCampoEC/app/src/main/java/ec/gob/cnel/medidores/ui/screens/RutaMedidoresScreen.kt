@@ -466,6 +466,16 @@ fun RutaMedidoresScreen(
             }
         }
 
+        if (activeSource == "ISU") {
+            item {
+                Text(
+                    "Control de rango: M = Mayor · m = Menor · OK = Dentro del rango",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
         // Lista ordenada por cercanía; los medidores sin coordenadas quedan fuera.
         items(sortedRows, key = { it.meter.numeroSerie }) { row ->
             val m = row.meter
