@@ -536,11 +536,30 @@ fun RutaMedidoresScreen(
                             }
                         }
                         if (m.ultimoValorPrincipal.isNotEmpty()) {
-                            Text(
-                                text = "Último valor: ${m.ultimoValorPrincipal}",
-                                fontFamily = FontFamily.Monospace,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
+                            val rangeFlag = if (m.origen == "ISU") isuReadingRangeFlag(m) else null
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = "Último valor: ${m.ultimoValorPrincipal}",
+                                    fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (rangeFlag != null) {
+                                    val flagColor = when (rangeFlag) {
+                                        "M" -> Color(0xFFFF8A65)
+                                        "m" -> Color(0xFFFFD166)
+                                        else -> Color(0xFF69D9A5)
+                                    }
+                                    Text(
+                                        text = rangeFlag,
+                                        color = flagColor,
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
+                            }
                         }
                         if (!inRadius) {
                             Text(
@@ -565,4 +584,26 @@ fun RutaMedidoresScreen(
             }
         }
     }
+
+/** Indicador local de rango ISU. No forma parte de la trama enviada al servidor. */
+private fun isuReadingRangeFlag(meter: MedidorEntity): String? {
+    val raw = meter.ultimoValorPrincipal.substringAfter("1.8.0=", "").trim()
+    val match = Regex(
+        """^\\s*([+-]?\\d+(?:[.,]\\d+)?)\\s*(?:[+*]?\\s*k?V?Wh)?\\s*$""",
+        RegexOption.IGNORE_CASE,
+    ).matchEntire(raw) ?: return null
+    val current = match.groupValues[1].replace(",", ".").toBigDecimalOrNull()
+        ?.toBigInteger()?.toBigDecimal() ?: return null
+    val previous = meter.isuLecturaAnterior.trim().replace(",", ".")
+        .toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO
+    val maximum = meter.isuLecturaMaxima.trim().replace(",", ".")
+        .takeIf { it.isNotEmpty() }?.toBigDecimalOrNull()
+
+    return when {
+        current < previous -> "m"
+        maximum != null && current > maximum -> "M"
+        else -> "OK"
+    }
+}
+
 }
