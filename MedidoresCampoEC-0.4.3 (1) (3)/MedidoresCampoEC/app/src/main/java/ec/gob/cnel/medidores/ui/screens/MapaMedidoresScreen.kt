@@ -94,7 +94,7 @@ fun MapaMedidoresScreen(
     meters: List<MedidorEntity>, mruSummaries: List<MruResumen>, selectedMru: String,
     operatorGps: GpsPoint?, onReadMeter: (MedidorEntity) -> Unit, onRefreshGps: () -> Unit, onSelectMru: (String) -> Unit,
     isBatchRunning: Boolean, statusText: String, onReadMeters: (List<MedidorEntity>) -> Unit,
-    radiusMeters: Int, selectedPorcion: String, onRefreshGps: () -> Unit,
+    radiusMeters: Int, selectedPorcion: String,
 ) {
     val context = LocalContext.current
     var selectedMrus by remember(selectedMru) { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
