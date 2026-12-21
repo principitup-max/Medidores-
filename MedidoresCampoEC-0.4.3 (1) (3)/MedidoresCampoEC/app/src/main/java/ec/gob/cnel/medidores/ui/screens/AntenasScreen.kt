@@ -60,10 +60,17 @@ fun AntenasScreen(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(0 to "8N1", 2 to "8E1", 1 to "8O1").forEach { (parity, label) ->
+                        listOf(
+                            SerialConfig(dataBits = 8, parity = 0) to "8N1",
+                            SerialConfig(dataBits = 8, parity = 2) to "8E1",
+                            SerialConfig(dataBits = 8, parity = 1) to "8O1",
+                            SerialConfig(dataBits = 7, parity = 2) to "7E1",
+                        ).forEach { (profile, label) ->
                             FilterChip(
-                                selected = serialConfig.parity == parity,
-                                onClick = { onSerialConfigChange(serialConfig.copy(parity = parity)) },
+                                selected = serialConfig.dataBits == profile.dataBits && serialConfig.parity == profile.parity,
+                                onClick = {
+                                    onSerialConfigChange(serialConfig.copy(dataBits = profile.dataBits, parity = profile.parity))
+                                },
                                 label = { Text(label) },
                             )
                         }
