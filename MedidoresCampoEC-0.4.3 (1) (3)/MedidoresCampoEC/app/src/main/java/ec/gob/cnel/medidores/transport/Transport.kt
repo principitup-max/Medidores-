@@ -2,8 +2,8 @@ package ec.gob.cnel.medidores.transport
 
 /**
  * Configuración serial por defecto (Sección 4):
- * baud 19200, 8 bits, 1 parada, paridad 0, DTR y RTS false, timeout 3000 ms, reintentos 3.
- * Pendiente verificar en hardware los baudios y paridad reales por antena.
+ * Perfil por defecto: 19200, 8N1. Se permiten perfiles alternativos como 8E1, 8O1 y 7E1
+ * para pruebas controladas por antena. Pendiente verificar en hardware los parámetros reales.
  */
 data class SerialConfig(
     val baudRate: Int = 19200,
