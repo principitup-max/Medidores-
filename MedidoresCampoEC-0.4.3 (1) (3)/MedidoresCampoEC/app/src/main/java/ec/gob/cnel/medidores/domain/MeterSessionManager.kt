@@ -79,10 +79,14 @@ class MeterSessionManager(
                         "TX/RX del programa NBJN original para portar esta familia."
                 )
             }
-            // Mantener la configuración serial validada en el monitor NBJN.
-            // STAR también respondió a 19200 8N1; no forzar 300/7E1.
+            // 19200 8N1 permanece como perfil inicial; 7E1 queda disponible para pruebas específicas de antena.
             transport.open(config)
-            val serialDescription = "${config.baudRate} 8N1"
+            val parityDescription = when (config.parity) {
+                1 -> "O"
+                2 -> "E"
+                else -> "N"
+            }
+            val serialDescription = "${config.baudRate} ${config.dataBits}${parityDescription}${config.stopBits}"
             emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Transporte abierto ($serialDescription)")))
 
             // The desktop configures the JN106 manufacturer before the meter session.
