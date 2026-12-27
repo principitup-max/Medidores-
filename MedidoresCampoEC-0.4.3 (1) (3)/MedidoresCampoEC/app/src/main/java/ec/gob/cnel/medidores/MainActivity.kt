@@ -289,10 +289,41 @@ fun MedidoresApp() {
                 val password = withContext(Dispatchers.IO) { PrologaSecretVault.decrypt(user.encryptedPassword) }
                 batchStatusText = "Autenticando y descargando rutas Prologa de ${user.code}…"
                 val downloaded = withContext(Dispatchers.IO) { PrologaClient.download(user.code, user.cedula, password) }
+                // Cruce automático con el catastro maestro por Instalación, nunca por número de medidor.
+                val reconciled = withContext(Dispatchers.IO) {
+                    downloaded.map { prologa ->
+                        val installation = prologa.instalacion.trim()
+                        if (installation.isBlank()) {
+                            prologa.copy(estadoCruce = "SIN_INSTALACION")
+                        } else {
+                            val matches = dao.findCatastroByInstallation(installation)
+                            when {
+                                matches.isEmpty() -> prologa.copy(estadoCruce = "SIN_CATASTRO")
+                                matches.size > 1 -> prologa.copy(estadoCruce = "INSTALACION_DUPLICADA")
+                                else -> {
+                                    val catastro = matches.first()
+                                    val sameMeter = catastro.numeroSerie.trim().trimStart('0') ==
+                                        prologa.numeroSerie.trim().trimStart('0')
+                                    prologa.copy(
+                                        cuenta = catastro.cuenta,
+                                        nombreCliente = catastro.nombreCliente.ifBlank { prologa.nombreCliente },
+                                        direccionServicio = catastro.direccionServicio.ifBlank { prologa.direccionServicio },
+                                        mru = catastro.mru.ifBlank { prologa.mru },
+                                        porcion = catastro.porcion,
+                                        marcaReferencia = catastro.marcaReferencia.ifBlank { prologa.marcaReferencia },
+                                        latitud = catastro.latitud ?: prologa.latitud,
+                                        longitud = catastro.longitud ?: prologa.longitud,
+                                        estadoCruce = if (sameMeter) "COINCIDE" else "MEDIDOR_DIFERENTE",
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 withContext(Dispatchers.IO) {
                     database.withTransaction {
                         dao.deleteMedidoresPorOrigen("PROLOGA")
-                        dao.upsertMedidores(downloaded)
+                        dao.upsertMedidores(reconciled)
                     }
                 }
                 activeSource = "PROLOGA"
@@ -300,7 +331,7 @@ fun MedidoresApp() {
                 selectedMru = ""
                 selectedPorcion = ""
                 autoFollowGps = true
-                batchStatusText = "Prologa descargado: ${downloaded.size} medidores en ${downloaded.map { it.mru }.distinct().size} MRU. La descarga anterior se reemplazó."
+                batchStatusText = "Prologa: ${reconciled.size} medidores · ${reconciled.count { it.estadoCruce == "COINCIDE" }} coinciden · ${reconciled.count { it.estadoCruce == "MEDIDOR_DIFERENTE" }} con medidor distinto · ${reconciled.count { it.estadoCruce == "SIN_CATASTRO" }} sin catastro. La descarga anterior se reemplazó."
             } catch (error: Exception) {
                 batchStatusText = "No se pudo descargar Prologa: ${error.message ?: "error desconocido"}. Se conserva la descarga anterior."
             } finally {
