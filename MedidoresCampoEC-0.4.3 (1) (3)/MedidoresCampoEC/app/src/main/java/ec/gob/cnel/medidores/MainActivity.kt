@@ -282,71 +282,93 @@ fun MedidoresApp() {
         isImportingCatastro = true
         batchStatusText = "Buscando credenciales Prologa para $readerCode…"
         scope.launch {
+            var rawSaved = false
             try {
                 val user = withContext(Dispatchers.IO) { dao.getPrologaUserByCode(readerCode.trim().uppercase()) }
                     ?: throw IllegalStateException("No existe el usuario $readerCode. Regístralo en Ajustes → Prologa.")
                 if (!user.enabled) throw IllegalStateException("El usuario ${user.code} está desactivado en la configuración Prologa.")
                 val password = withContext(Dispatchers.IO) { PrologaSecretVault.decrypt(user.encryptedPassword) }
-                batchStatusText = "Autenticando y descargando rutas Prologa de ${user.code}…"
+                batchStatusText = "Descargando rutas y fechas Prologa de ${user.code}…"
                 val downloaded = withContext(Dispatchers.IO) { PrologaClient.download(user.code, user.cedula, password) }
-                // Cruce automático con el catastro maestro por Instalación, nunca por número de medidor.
-                val reconciled = withContext(Dispatchers.IO) {
-                    // Consultar el catastro por bloques, no ejecutar una consulta Room por cada medidor.
-                    val installations = downloaded.map { it.instalacion.trim() }
-                        .filter { it.isNotBlank() }.distinct()
-                    val catastroByInstallation = installations
-                        .chunked(500)
-                        .flatMap { dao.findCatastroByInstallations(it) }
-                        .groupBy { it.instalacion.trim() }
-                    downloaded.map { prologa ->
-                        val installation = prologa.instalacion.trim()
-                        if (installation.isBlank()) {
-                            prologa.copy(estadoCruce = "SIN_INSTALACION")
-                        } else {
-                            val matches = catastroByInstallation[installation].orEmpty()
+                require(downloaded.isNotEmpty()) { "Prologa no devolvió medidores." }
+                // Primero se conserva la descarga original de Prologa, sin consultar ni modificar Excel.
+                withContext(Dispatchers.IO) {
+                    database.withTransaction {
+                        dao.deleteMedidoresPorOrigen("PROLOGA")
+                        dao.upsertMedidores(downloaded)
+                    }
+                }
+                rawSaved = true
+                batchStatusText = "Descarga guardada. Cruzando instalaciones dentro de cada porción Prologa…"
+                val result = try {
+                    withContext(Dispatchers.IO) {
+                        val byPortion = downloaded.groupBy {
+                            val route = it.mru.trim()
+                            if (route.length > 3) route.dropLast(3) else route
+                        }
+                        val excelRows = byPortion.flatMap { (portion, routeMeters) ->
+                            val installations = routeMeters.map { it.instalacion.trim() }
+                                .filter { it.isNotBlank() }.distinct()
+                            if (portion.isBlank() || installations.isEmpty()) emptyList()
+                            else installations.chunked(400).flatMap { chunk ->
+                                dao.findCatastroByInstallationsInPortion(chunk, portion)
+                            }
+                        }
+                        val excelByKey = excelRows.groupBy {
+                            it.instalacion.trim() + "|" + (if (it.mru.length > 3) it.mru.dropLast(3) else it.mru).trim()
+                        }
+                        val enriched = downloaded.map { prologa ->
+                            val route = prologa.mru.trim()
+                            val portion = if (route.length > 3) route.dropLast(3) else route
+                            val installation = prologa.instalacion.trim()
+                            val matches = if (installation.isBlank() || portion.isBlank()) emptyList()
+                                else excelByKey[installation + "|" + portion].orEmpty()
                             when {
-                                matches.isEmpty() -> prologa.copy(estadoCruce = "SIN_CATASTRO")
-                                matches.size > 1 -> prologa.copy(estadoCruce = "INSTALACION_DUPLICADA")
+                                installation.isBlank() -> prologa.copy(marcaReferencia = "PENDIENTE", estadoCruce = "SIN_INSTALACION")
+                                matches.isEmpty() -> prologa.copy(marcaReferencia = "PENDIENTE", estadoCruce = "SIN_CATASTRO_EN_PORCION")
+                                matches.size > 1 -> prologa.copy(marcaReferencia = "PENDIENTE", estadoCruce = "INSTALACION_DUPLICADA_EN_PORCION")
                                 else -> {
                                     val catastro = matches.first()
-                                    val sameMeter = catastro.numeroSerie.trim().trimStart('0') ==
-                                        prologa.numeroSerie.trim().trimStart('0')
                                     prologa.copy(
+                                        marcaReferencia = catastro.marcaReferencia,
                                         cuenta = catastro.cuenta,
                                         nombreCliente = catastro.nombreCliente.ifBlank { prologa.nombreCliente },
                                         direccionServicio = catastro.direccionServicio.ifBlank { prologa.direccionServicio },
-                                        mru = catastro.mru.ifBlank { prologa.mru },
-                                        porcion = catastro.porcion,
-                                        marcaReferencia = catastro.marcaReferencia.ifBlank { prologa.marcaReferencia },
+                                        porcion = catastro.porcion.ifBlank { portion },
                                         latitud = catastro.latitud ?: prologa.latitud,
                                         longitud = catastro.longitud ?: prologa.longitud,
-                                        estadoCruce = if (sameMeter) "COINCIDE" else "MEDIDOR_DIFERENTE",
+                                        estadoCruce = "CRUZADO_EN_PORCION",
                                     )
                                 }
                             }
                         }
+                        database.withTransaction { dao.upsertMedidores(enriched) }
+                        enriched
                     }
-                }
-                withContext(Dispatchers.IO) {
-                    database.withTransaction {
-                        dao.deleteMedidoresPorOrigen("PROLOGA")
-                        dao.upsertMedidores(reconciled)
-                    }
+                } catch (lookupError: Exception) {
+                    null
                 }
                 activeSource = "PROLOGA"
                 sourcePreferences.edit().putString("active_source", "PROLOGA").putString("prologa_reader_code", user.code).apply()
                 selectedMru = ""
                 selectedPorcion = ""
                 autoFollowGps = true
-                batchStatusText = "Prologa: ${reconciled.size} medidores · ${reconciled.count { it.estadoCruce == "COINCIDE" }} coinciden · ${reconciled.count { it.estadoCruce == "MEDIDOR_DIFERENTE" }} con medidor distinto · ${reconciled.count { it.estadoCruce == "SIN_CATASTRO" }} sin catastro. La descarga anterior se reemplazó."
+                if (result == null) {
+                    batchStatusText = "Prologa descargado: ${downloaded.size} medidores. No se pudo completar el cruce con Excel; se conserva intacta la descarga original."
+                } else {
+                    val assigned = result.count { it.estadoCruce == "CRUZADO_EN_PORCION" }
+                    val missing = result.count { it.estadoCruce == "SIN_CATASTRO_EN_PORCION" || it.estadoCruce == "SIN_INSTALACION" }
+                    val duplicates = result.count { it.estadoCruce == "INSTALACION_DUPLICADA_EN_PORCION" }
+                    batchStatusText = "Prologa: ${result.size} medidores · ${result.map { it.mru }.distinct().size} MRU · ${result.map { it.porcion }.filter { it.isNotBlank() }.distinct().size} porciones · $assigned cruzados · $missing sin coincidencia · $duplicates duplicados. Fechas de ruta conservadas."
+                }
             } catch (error: Exception) {
-                batchStatusText = "No se pudo descargar Prologa: ${error.message ?: "error desconocido"}. Se conserva la descarga anterior."
+                batchStatusText = if (rawSaved) "Prologa descargado, pero ocurrió un error posterior: ${error.message ?: "error desconocido"}. La ruta descargada se conserva."
+                    else "No se pudo descargar Prologa: ${error.message ?: "error desconocido"}. Se conserva la descarga anterior."
             } finally {
                 isImportingCatastro = false
             }
         }
     }
-
     LaunchedEffect(Unit) {
         val launchActivity = context as? android.app.Activity
         if (launchActivity?.intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
