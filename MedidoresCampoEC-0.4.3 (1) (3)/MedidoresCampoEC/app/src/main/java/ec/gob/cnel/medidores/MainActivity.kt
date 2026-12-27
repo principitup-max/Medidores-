@@ -48,6 +48,7 @@ import ec.gob.cnel.medidores.domain.RouteFileParser
 import ec.gob.cnel.medidores.domain.IsuClient
 import ec.gob.cnel.medidores.domain.IsuUploadClient
 import ec.gob.cnel.medidores.domain.PrologaClient
+import ec.gob.cnel.medidores.domain.PrologaCredentialImporter
 import ec.gob.cnel.medidores.security.PrologaSecretVault
 import ec.gob.cnel.medidores.protocol.catalog.BrandProfiles
 import ec.gob.cnel.medidores.protocol.catalog.ObisCatalog
@@ -181,6 +182,32 @@ fun MedidoresApp() {
         if (granted) operatorGps = LocationHelper.getBestLastKnownLocation(context)
         else batchStatusText = "Permiso de ubicación denegado. Activa el GPS y concede el permiso para buscar medidores cercanos."
     }
+    val prologaDatabaseLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null && !isImportingCatastro && !isBatchRunning) {
+            isImportingCatastro = true
+            batchStatusText = "Importando usuarios desde la base del visor Prologa…"
+            scope.launch {
+                try {
+                    val imported = withContext(Dispatchers.IO) {
+                        PrologaCredentialImporter.readUsers(context, uri)
+                    }
+                    withContext(Dispatchers.IO) {
+                        database.withTransaction {
+                            imported.forEach { dao.upsertPrologaUser(it) }
+                        }
+                    }
+                    batchStatusText = "Usuarios Prologa importados/actualizados: ${imported.size}. Las claves quedaron cifradas en este teléfono."
+                } catch (error: Exception) {
+                    batchStatusText = "No se pudieron importar los usuarios: ${error.message ?: "archivo no válido"}."
+                } finally {
+                    isImportingCatastro = false
+                }
+            }
+        }
+    }
+
     val routeFileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -760,6 +787,9 @@ fun MedidoresApp() {
                             dao.deletePrologaUser(user.code)
                             batchStatusText = "Credenciales locales de ${user.code} eliminadas."
                         }
+                    },
+                    onImportDatabase = {
+                        prologaDatabaseLauncher.launch(arrayOf("application/octet-stream", "application/x-sqlite3", "*/*"))
                     },
                 )
             }
