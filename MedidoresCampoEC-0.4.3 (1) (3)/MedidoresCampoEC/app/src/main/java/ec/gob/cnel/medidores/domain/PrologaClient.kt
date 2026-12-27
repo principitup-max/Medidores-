@@ -66,6 +66,7 @@ object PrologaClient {
                         instalacion = order.optString("Installation").trim(),
                         marcaProloga = item.optString("Brand").ifBlank { item.optString("Model") },
                         estadoCruce = "PENDIENTE",
+                        prologaFecha = tour.optString("TourDate").trim(),
                         nombreCliente = customerName,
                         direccionServicio = street,
                         mru = mru,
