@@ -551,14 +551,18 @@ fun RutaMedidoresScreen(
                         )
                         if (m.origen == "PROLOGA") {
                             val crossLabel = when (m.estadoCruce) {
-                                "COINCIDE" -> "Catastro: MEDIDOR COINCIDE"
+                                "CRUZADO_EN_PORCION" -> "CATÁSTRO: instalación encontrada en la misma porción"
+                                "SIN_CATASTRO_EN_PORCION" -> "ALERTA: instalación no encontrada en esa porción"
+                                "INSTALACION_DUPLICADA_EN_PORCION" -> "ALERTA: instalación duplicada en esa porción"
+                                "SIN_INSTALACION" -> "ALERTA: Prologa no entregó instalación"
+                                "COINCIDE" -> "CATÁSTRO: medidor e instalación coinciden"
                                 "MEDIDOR_DIFERENTE" -> "ALERTA: medidor distinto al catastro"
                                 "SIN_CATASTRO" -> "ALERTA: instalación no está en el catastro"
                                 "INSTALACION_DUPLICADA" -> "ALERTA: instalación duplicada en el catastro"
-                                "SIN_INSTALACION" -> "ALERTA: Prologa no entregó instalación"
                                 else -> "Catastro: pendiente de validar"
                             }
-                            Text(crossLabel, color = if (m.estadoCruce == "COINCIDE") Color(0xFF69D9A5) else Color(0xFFFFB36B), style = MaterialTheme.typography.labelSmall)
+                            val crossOk = m.estadoCruce == "CRUZADO_EN_PORCION" || m.estadoCruce == "COINCIDE"
+                            Text(crossLabel, color = if (crossOk) Color(0xFF69D9A5) else Color(0xFFFFB36B), style = MaterialTheme.typography.labelSmall)
                         }
                         if (m.direccionServicio.isNotBlank()) {
                             Text(
