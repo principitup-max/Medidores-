@@ -21,6 +21,7 @@ fun PrologaUsersScreen(
     onSave: (String, String, String, String, Boolean, PrologaUserEntity?) -> Unit,
     onToggle: (PrologaUserEntity, Boolean) -> Unit,
     onDelete: (PrologaUserEntity) -> Unit,
+    onImportDatabase: () -> Unit,
 ) {
     var editing by remember { mutableStateOf<PrologaUserEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
@@ -52,6 +53,10 @@ fun PrologaUsersScreen(
                 Icon(Icons.Default.Add, contentDescription = null)
                 Text("  Añadir usuario Prologa")
             }
+            OutlinedButton(onClick = onImportDatabase, modifier = Modifier.fillMaxWidth()) {
+                Text("Importar usuarios del visor (.db)")
+            }
+            Text("Selecciona el archivo servidor_credenciales.db extraído del ZIP del visor. Las contraseñas se cifran al importarlas.", style = MaterialTheme.typography.bodySmall)
         }
         items(users.filter {
             val q = search.trim()
