@@ -67,6 +67,7 @@ fun RutaMedidoresScreen(
     onRefreshGps: () -> Unit,
     onImportExcelOrCsv: () -> Unit,
     onImportIsu: (String) -> Unit,
+    onImportProloga: (String) -> Unit,
     onSendIsu: (List<MedidorEntity>) -> Unit,
     onAddManualMeter: (numero: String, marca: String, lat: Double?, lon: Double?) -> Unit,
     onUpdateMeterBrand: (MedidorEntity, String) -> Unit,
@@ -89,6 +90,8 @@ fun RutaMedidoresScreen(
     var porcionMenuExpanded by remember { mutableStateOf(false) }
     var showIsuDialog by remember { mutableStateOf(false) }
     var isuReaderCode by remember { mutableStateOf("") }
+    var showPrologaDialog by remember { mutableStateOf(false) }
+    var prologaReaderCode by remember { mutableStateOf("") }
 
     if (showIsuDialog) {
         AlertDialog(
@@ -109,6 +112,28 @@ fun RutaMedidoresScreen(
                 }, enabled = isuReaderCode.isNotBlank()) { Text("Descargar") }
             },
             dismissButton = { TextButton(onClick = { showIsuDialog = false }) { Text("Cancelar") } },
+        )
+    }
+
+    if (showPrologaDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrologaDialog = false },
+            title = { Text("Descargar Prologa") },
+            text = {
+                OutlinedTextField(
+                    value = prologaReaderCode,
+                    onValueChange = { prologaReaderCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(12) },
+                    label = { Text("Código del lector (ej. H28)") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val code = prologaReaderCode.trim()
+                    if (code.isNotBlank()) { onImportProloga(code); showPrologaDialog = false }
+                }, enabled = prologaReaderCode.isNotBlank()) { Text("Descargar") }
+            },
+            dismissButton = { TextButton(onClick = { showPrologaDialog = false }) { Text("Cancelar") } },
         )
     }
 
@@ -290,6 +315,16 @@ fun RutaMedidoresScreen(
                                 Button(onClick = { onReadRadiusBatch(targetsInRadius) }, enabled = targetsInRadius.isNotEmpty(), modifier = Modifier.weight(1f).height(42.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
                                     Text("Leer rápido (${targetsInRadius.size})", fontSize = 12.sp, maxLines = 1, softWrap = false)
                                 }
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { prologaReaderCode = ""; showPrologaDialog = true },
+                                enabled = !isBatchRunning && !isImporting,
+                                modifier = Modifier.fillMaxWidth().height(42.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                            ) {
+                                Text("Descargar Pro", fontSize = 12.sp, maxLines = 1, softWrap = false)
                             }
                         }
                         if (activeSource == "ISU") {
