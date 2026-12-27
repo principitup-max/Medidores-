@@ -572,7 +572,11 @@ fun RutaMedidoresScreen(
                             fontFamily = FontFamily.Monospace,
                         )
                         Text(
-                            text = "Ref: ${m.marcaReferencia} · Detectada: ${m.marcaDetectada.ifEmpty { "—" }} · ${m.estadoLectura}",
+                            text = if (m.origen == "PROLOGA") {
+                                "Marca catastro: ${m.marcaReferencia} · Ref Prologa: ${m.marcaProloga.ifBlank { "—" }}"
+                            } else {
+                                "Ref: ${m.marcaReferencia} · Detectada: ${m.marcaDetectada.ifEmpty { "—" }}"
+                            } + " · ${m.estadoLectura}",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         var brandMenuExpanded by remember(m.numeroSerie) { mutableStateOf(false) }
