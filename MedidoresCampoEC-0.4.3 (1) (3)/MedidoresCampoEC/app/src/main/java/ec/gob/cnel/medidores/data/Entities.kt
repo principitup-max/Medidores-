@@ -27,6 +27,16 @@ data class AntenaEntity(
     val ultimaConexionMs: Long,
 )
 
+@Entity(tableName = "prologa_users")
+data class PrologaUserEntity(
+    @androidx.room.PrimaryKey val code: String,
+    val name: String,
+    val cedula: String,
+    val encryptedPassword: String,
+    val enabled: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
 @Entity(
     tableName = "medidores",
     primaryKeys = ["numeroSerie", "origen"],
@@ -138,6 +148,18 @@ interface MedidorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMedidores(medidores: List<MedidorEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPrologaUser(user: PrologaUserEntity)
+
+    @Query("SELECT * FROM prologa_users ORDER BY code ASC")
+    fun observePrologaUsers(): Flow<List<PrologaUserEntity>>
+
+    @Query("SELECT * FROM prologa_users WHERE code = :code LIMIT 1")
+    suspend fun getPrologaUserByCode(code: String): PrologaUserEntity?
+
+    @Query("DELETE FROM prologa_users WHERE code = :code")
+    suspend fun deletePrologaUser(code: String)
+
     @Query("SELECT * FROM medidores WHERE origen = :origen OR origen = 'MANUAL' ORDER BY numeroSerie ASC")
     fun observeMedidoresPorOrigen(origen: String): Flow<List<MedidorEntity>>
 
@@ -229,12 +251,13 @@ interface MedidorDao {
 @Database(
     entities = [
         AntenaEntity::class,
+        PrologaUserEntity::class,
         MedidorEntity::class,
         LecturaEntity::class,
         EscrituraEntity::class,
         BitacoraEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -245,6 +268,11 @@ abstract class AppDatabase : RoomDatabase() {
         private var INSTANCE: AppDatabase? = null
 
         private val MIGRATIONS: Array<Migration> = arrayOf(
+            object : Migration(9, 10) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS prologa_users (code TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, cedula TEXT NOT NULL, encryptedPassword TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, updatedAt INTEGER NOT NULL)")
+                }
+            },
             object : Migration(8, 9) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE medidores ADD COLUMN isuEmpresa TEXT NOT NULL DEFAULT ''")
