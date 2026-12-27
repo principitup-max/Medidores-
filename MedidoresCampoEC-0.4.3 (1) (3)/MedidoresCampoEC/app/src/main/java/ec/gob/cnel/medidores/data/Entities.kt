@@ -55,6 +55,9 @@ data class MedidorEntity(
     val prefijoIdentificacion: String = "",
     val subtipoJnm: String? = null,
     val cuenta: String = "",
+    @ColumnInfo(defaultValue = "''") val instalacion: String = "",
+    @ColumnInfo(defaultValue = "''") val marcaProloga: String = "",
+    @ColumnInfo(defaultValue = "''") val estadoCruce: String = "",
     val nombreCliente: String = "",
     val direccionServicio: String = "",
     val mru: String = "",
@@ -160,6 +163,9 @@ interface MedidorDao {
     @Query("DELETE FROM prologa_users WHERE code = :code")
     suspend fun deletePrologaUser(code: String)
 
+    @Query("SELECT * FROM medidores WHERE origen = 'EXCEL' AND instalacion = :instalacion")
+    suspend fun findCatastroByInstallation(instalacion: String): List<MedidorEntity>
+
     @Query("SELECT * FROM medidores WHERE origen = :origen OR origen = 'MANUAL' ORDER BY numeroSerie ASC")
     fun observeMedidoresPorOrigen(origen: String): Flow<List<MedidorEntity>>
 
@@ -257,7 +263,7 @@ interface MedidorDao {
         EscrituraEntity::class,
         BitacoraEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -268,6 +274,13 @@ abstract class AppDatabase : RoomDatabase() {
         private var INSTANCE: AppDatabase? = null
 
         private val MIGRATIONS: Array<Migration> = arrayOf(
+            object : Migration(10, 11) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN instalacion TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN marcaProloga TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN estadoCruce TEXT NOT NULL DEFAULT ''")
+                }
+            },
             object : Migration(9, 10) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("CREATE TABLE IF NOT EXISTS prologa_users (code TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, cedula TEXT NOT NULL, encryptedPassword TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, updatedAt INTEGER NOT NULL)")
