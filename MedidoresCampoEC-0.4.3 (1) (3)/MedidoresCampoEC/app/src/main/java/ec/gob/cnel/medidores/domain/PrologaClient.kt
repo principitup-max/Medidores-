@@ -62,7 +62,10 @@ object PrologaClient {
                     meters[serial] = MedidorEntity(
                         numeroSerie = serial,
                         marcaReferencia = item.optString("Brand").ifBlank { item.optString("Model").ifBlank { "AUTO" } },
-                        cuenta = order.optString("Installation"),
+                        cuenta = "",
+                        instalacion = order.optString("Installation").trim(),
+                        marcaProloga = item.optString("Brand").ifBlank { item.optString("Model") },
+                        estadoCruce = "PENDIENTE",
                         nombreCliente = customerName,
                         direccionServicio = street,
                         mru = mru,
