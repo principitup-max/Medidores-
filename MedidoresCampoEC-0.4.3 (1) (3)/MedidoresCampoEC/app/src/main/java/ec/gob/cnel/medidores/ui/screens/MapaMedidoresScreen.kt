@@ -32,7 +32,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import kotlin.math.pow
 import android.view.MotionEvent
-import org.mapsforge.map.rendertheme.InternalRenderTheme
+import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
 import org.mapsforge.core.model.LatLong
 import java.io.File
 import java.io.FileOutputStream
@@ -99,15 +99,32 @@ fun MapaMedidoresScreen(
     val context = LocalContext.current
     var selectedMrus by remember(selectedMru) { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
     val scopedMeters = remember(meters, selectedMrus, selectedPorcion) {
-        (if (selectedMrus.isEmpty()) meters else meters.filter { it.mru in selectedMrus })
-            .let { list -> if (selectedPorcion.isBlank()) list else list.filter { it.porcion.trim() == selectedPorcion.trim() } }
+        (if (selectedMrus.isEmpty()) meters else meters.filter { meter ->
+            val mru = meter.mru.trim()
+            val portion = meter.porcion.trim()
+            selectedMrus.any { selected ->
+                val code = selected.trim()
+                mru.equals(code, ignoreCase = true) ||
+                    mru.startsWith(code, ignoreCase = true) ||
+                    portion.equals(code, ignoreCase = true)
+            }
+        }).let { list ->
+            if (selectedPorcion.isBlank()) list
+            else {
+                val code = selectedPorcion.trim()
+                list.filter { meter ->
+                    meter.porcion.trim().equals(code, ignoreCase = true) ||
+                        meter.mru.trim().startsWith(code, ignoreCase = true)
+                }
+            }
+        }
     }
     var showAllProgress by remember { mutableStateOf(false) }
     val visibleMeters = remember(scopedMeters, operatorGps, radiusMeters, showAllProgress) {
         if (showAllProgress) scopedMeters
         else {
             val here = operatorGps
-            if (here == null) emptyList()
+            if (here == null) scopedMeters
             else scopedMeters.filter { meter ->
                 val lat = meter.latitud
                 val lon = meter.longitud
@@ -295,7 +312,7 @@ fun MapaMedidoresScreen(
                     SelectionMapView(ctx).apply {
                         val cache = AndroidUtil.createTileCache(ctx, "mapcache", model.displayModel.tileSize, 1f, model.frameBufferModel.overdrawFactor)
                         val layer = TileRendererLayer(cache, MapFile(file), model.mapViewPosition, AndroidGraphicFactory.INSTANCE)
-                        layer.setXmlRenderTheme(InternalRenderTheme.DEFAULT)
+                        layer.setXmlRenderTheme(MapsforgeThemes.DEFAULT)
                         layerManager.layers.add(layer)
                         val center = operatorGps?.let { LatLong(it.latitude, it.longitude) }
                             ?: valid.firstOrNull()?.let { LatLong(it.latitud!!, it.longitud!!) }
