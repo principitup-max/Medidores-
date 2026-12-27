@@ -58,6 +58,7 @@ data class MedidorEntity(
     @ColumnInfo(defaultValue = "''") val instalacion: String = "",
     @ColumnInfo(defaultValue = "''") val marcaProloga: String = "",
     @ColumnInfo(defaultValue = "''") val estadoCruce: String = "",
+    @ColumnInfo(defaultValue = "''") val prologaFecha: String = "",
     val nombreCliente: String = "",
     val direccionServicio: String = "",
     val mru: String = "",
@@ -166,11 +167,8 @@ interface MedidorDao {
     @Query("SELECT * FROM medidores WHERE origen = 'EXCEL' AND instalacion = :instalacion")
     suspend fun findCatastroByInstallation(instalacion: String): List<MedidorEntity>
 
-    @Query("SELECT * FROM medidores WHERE origen = 'EXCEL' AND instalacion IN (:instalaciones)")
-    suspend fun findCatastroByInstallations(instalaciones: List<String>): List<MedidorEntity>
-
-    @Query("SELECT * FROM medidores WHERE origen = 'EXCEL' AND mru IN (:mrus)")
-    suspend fun findCatastroByMru(mrus: List<String>): List<MedidorEntity>
+    @Query("SELECT * FROM medidores WHERE origen = 'EXCEL' AND instalacion IN (:instalaciones) AND (mru = :porcion OR porcion = :porcion OR mru LIKE :porcion || '%')")
+    suspend fun findCatastroByInstallationsInPortion(instalaciones: List<String>, porcion: String): List<MedidorEntity>
 
     @Query("SELECT * FROM medidores WHERE origen = :origen OR origen = 'MANUAL' ORDER BY numeroSerie ASC")
     fun observeMedidoresPorOrigen(origen: String): Flow<List<MedidorEntity>>
@@ -270,7 +268,7 @@ interface MedidorDao {
         EscrituraEntity::class,
         BitacoraEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -281,6 +279,11 @@ abstract class AppDatabase : RoomDatabase() {
         private var INSTANCE: AppDatabase? = null
 
         private val MIGRATIONS: Array<Migration> = arrayOf(
+            object : Migration(11, 12) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE medidores ADD COLUMN prologaFecha TEXT NOT NULL DEFAULT ''")
+                }
+            },
             object : Migration(10, 11) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE medidores ADD COLUMN instalacion TEXT NOT NULL DEFAULT ''")
