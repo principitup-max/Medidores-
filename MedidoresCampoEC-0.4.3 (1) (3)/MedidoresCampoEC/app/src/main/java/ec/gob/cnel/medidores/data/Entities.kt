@@ -166,6 +166,9 @@ interface MedidorDao {
     @Query("SELECT * FROM medidores WHERE origen = 'EXCEL' AND instalacion = :instalacion")
     suspend fun findCatastroByInstallation(instalacion: String): List<MedidorEntity>
 
+    @Query("SELECT * FROM medidores WHERE origen = 'EXCEL' AND instalacion IN (:instalaciones)")
+    suspend fun findCatastroByInstallations(instalaciones: List<String>): List<MedidorEntity>
+
     @Query("SELECT * FROM medidores WHERE origen = :origen OR origen = 'MANUAL' ORDER BY numeroSerie ASC")
     fun observeMedidoresPorOrigen(origen: String): Flow<List<MedidorEntity>>
 
