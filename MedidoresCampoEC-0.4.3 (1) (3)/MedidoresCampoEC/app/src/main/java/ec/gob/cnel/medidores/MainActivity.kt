@@ -315,7 +315,7 @@ fun MedidoresApp() {
                             }
                         }
                         val excelByKey = excelRows.groupBy {
-                            it.instalacion.trim() + "|" + (if (it.mru.length > 3) it.mru.dropLast(3) else it.mru).trim()
+                            it.instalacion.trim() + "|" + (it.porcion.trim().ifBlank { if (it.mru.length > 3) it.mru.dropLast(3) else it.mru.trim() })
                         }
                         val enriched = downloaded.map { prologa ->
                             val route = prologa.mru.trim()
