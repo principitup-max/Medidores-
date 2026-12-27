@@ -33,7 +33,7 @@ data class PrologaUserEntity(
     val name: String,
     val cedula: String,
     val encryptedPassword: String,
-    val enabled: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val enabled: Boolean = true,
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
