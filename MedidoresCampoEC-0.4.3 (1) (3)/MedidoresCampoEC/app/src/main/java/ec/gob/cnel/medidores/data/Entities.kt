@@ -186,7 +186,8 @@ interface MedidorDao {
 
     @androidx.room.Transaction
     suspend fun replaceCatastro(batch: List<MedidorEntity>) {
-        deleteAllMedidores()
+        // Actualizar el maestro Excel sin borrar rutas Prologa ni medidores manuales.
+        deleteMedidoresPorOrigen("EXCEL")
         upsertMedidores(batch)
     }
 
