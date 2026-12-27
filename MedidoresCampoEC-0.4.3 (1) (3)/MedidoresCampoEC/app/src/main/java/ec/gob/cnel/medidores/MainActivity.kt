@@ -291,12 +291,19 @@ fun MedidoresApp() {
                 val downloaded = withContext(Dispatchers.IO) { PrologaClient.download(user.code, user.cedula, password) }
                 // Cruce automático con el catastro maestro por Instalación, nunca por número de medidor.
                 val reconciled = withContext(Dispatchers.IO) {
+                    // Consultar el catastro por bloques, no ejecutar una consulta Room por cada medidor.
+                    val installations = downloaded.map { it.instalacion.trim() }
+                        .filter { it.isNotBlank() }.distinct()
+                    val catastroByInstallation = installations
+                        .chunked(500)
+                        .flatMap { dao.findCatastroByInstallations(it) }
+                        .groupBy { it.instalacion.trim() }
                     downloaded.map { prologa ->
                         val installation = prologa.instalacion.trim()
                         if (installation.isBlank()) {
                             prologa.copy(estadoCruce = "SIN_INSTALACION")
                         } else {
-                            val matches = dao.findCatastroByInstallation(installation)
+                            val matches = catastroByInstallation[installation].orEmpty()
                             when {
                                 matches.isEmpty() -> prologa.copy(estadoCruce = "SIN_CATASTRO")
                                 matches.size > 1 -> prologa.copy(estadoCruce = "INSTALACION_DUPLICADA")
