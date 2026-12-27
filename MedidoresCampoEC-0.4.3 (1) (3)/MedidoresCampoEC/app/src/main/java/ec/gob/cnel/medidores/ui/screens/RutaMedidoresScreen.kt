@@ -542,9 +542,24 @@ fun RutaMedidoresScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Text(
-                            text = "Cuenta: ${m.cuenta.ifBlank { "—" }} · MRU: ${m.mru.ifBlank { "—" }}",
+                            text = "Instalación: ${m.instalacion.ifBlank { "—" }} · Cuenta: ${m.cuenta.ifBlank { "—" }}",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        Text(
+                            text = "MRU: ${m.mru.ifBlank { "—" }} · Porción: ${m.porcion.ifBlank { "—" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (m.origen == "PROLOGA") {
+                            val crossLabel = when (m.estadoCruce) {
+                                "COINCIDE" -> "Catastro: MEDIDOR COINCIDE"
+                                "MEDIDOR_DIFERENTE" -> "ALERTA: medidor distinto al catastro"
+                                "SIN_CATASTRO" -> "ALERTA: instalación no está en el catastro"
+                                "INSTALACION_DUPLICADA" -> "ALERTA: instalación duplicada en el catastro"
+                                "SIN_INSTALACION" -> "ALERTA: Prologa no entregó instalación"
+                                else -> "Catastro: pendiente de validar"
+                            }
+                            Text(crossLabel, color = if (m.estadoCruce == "COINCIDE") Color(0xFF69D9A5) else Color(0xFFFFB36B), style = MaterialTheme.typography.labelSmall)
+                        }
                         if (m.direccionServicio.isNotBlank()) {
                             Text(
                                 text = "Dirección: ${m.direccionServicio}",
