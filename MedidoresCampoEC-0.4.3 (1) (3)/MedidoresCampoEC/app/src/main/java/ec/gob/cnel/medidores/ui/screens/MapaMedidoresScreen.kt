@@ -135,6 +135,8 @@ fun MapaMedidoresScreen(
 
     Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("MAPA OFFLINE · ${if (selectedMru.isBlank()) "Todas las MRU" else "MRU $selectedMru"}", style = MaterialTheme.typography.titleMedium)
+        val prologaDates = remember(meters, selectedMru) { meters.asSequence().filter { it.origen == "PROLOGA" && (selectedMru.isBlank() || it.mru == selectedMru) }.map { it.prologaFecha.take(10) }.filter { it.isNotBlank() }.distinct().sortedDescending().toList() }
+        if (prologaDates.isNotEmpty()) Text("Fecha de ruta Prologa: ${prologaDates.joinToString()}", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             OutlinedButton(onClick = { showAllProgress = !showAllProgress }) {
                 Text(if (showAllProgress) "Volver a mi radio" else "Ver avance total")
