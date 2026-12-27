@@ -81,8 +81,8 @@ object PrologaClient {
         var lastError = "No se pudo autenticar en Prologa."
         for (path in candidates) {
             try {
-                var data = request(path, cedula, password).optJSONObject("d")
-                    ?: request(path, cedula, password)
+                val payload = request(path, cedula, password)
+                var data = payload.optJSONObject("d") ?: payload
                 if (!data.has("MeterReaderID")) data = data.optJSONObject("Login") ?: data
                 if (data.optString("MeterReaderID").isNotBlank()) return data
                 lastError = "Prologa respondió al inicio de sesión sin identificar al lector."
