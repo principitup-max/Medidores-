@@ -64,9 +64,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
 
     // Offline vector maps
-    implementation("org.mapsforge:mapsforge-map-android:0.22.0")
-    implementation("org.mapsforge:mapsforge-map:0.22.0")
-    implementation("org.mapsforge:mapsforge-themes:0.22.0")
+    implementation("com.github.mapsforge.mapsforge:mapsforge-map-android:0.22.0")
+    implementation("com.github.mapsforge.mapsforge:mapsforge-map:0.22.0")
+    implementation("com.github.mapsforge.mapsforge:mapsforge-themes:0.22.0")
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
