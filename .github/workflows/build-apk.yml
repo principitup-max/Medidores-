@@ -65,3 +65,5 @@ jobs:
 # Rebuild tras corregir el retorno de la respuesta SOAP ISU.
 
 # Rebuild after Prologa TLS hostname validation fix.
+
+# Rebuild after Prologa-only TLS compatibility change.
