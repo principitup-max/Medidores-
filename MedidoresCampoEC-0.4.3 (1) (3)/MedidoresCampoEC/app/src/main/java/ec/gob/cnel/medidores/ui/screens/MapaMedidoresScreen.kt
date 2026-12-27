@@ -319,6 +319,9 @@ fun MapaMedidoresScreen(
                             ?: LatLong(0.0, -79.7)
                         setCenter(center)
                         setZoomLevel(12.toByte())
+                        // Mapsforge mantiene la rotación desactivada por defecto.
+                        // Habilitar giro con dos dedos sin perder pan ni zoom.
+                        touchGestureHandler.setRotationEnabled(true)
                         tag = MapMarkerState()
                     }
                 },
