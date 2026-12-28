@@ -401,25 +401,31 @@ class MeterSessionManager(
         require(cleanId.isNotEmpty() && cleanId.all { it.isDigit() }) {
             "SANXING requiere el número de medidor de ocho o más dígitos."
         }
-        val request = "?$cleanId!\r\n".toByteArray(Charsets.US_ASCII)
         val originalAntenna = config.baudRate == 19200 &&
             config.dataBits == 7 && config.parity == 2 && config.stopBits == 1
         if (originalAntenna) {
-            // Secuencia exacta observada en NBJN original: 7F aislado y luego
-            // 7F 7F 7F /?ID! CR LF antes de esperar /AUX...
+            // Reproducción literal de la captura del programa NBJN original:
+            // TX 7F aislado; después TX 7F 7F 7F /?! CR LF en una sola escritura.
+            // La consulta original es genérica (?!), NO ?<número_de_medidor>!.
             val wake = byteArrayOf(0x7F)
             transport.write(wake)
             log(HexLogFrame("TX", Iec21.toHex(wake), printable(wake), "SANXING original: wake-up 7F"))
-            val prefix = byteArrayOf(0x7F, 0x7F, 0x7F, '/'.code.toByte())
-            transport.write(prefix)
-            log(HexLogFrame("TX", Iec21.toHex(prefix), printable(prefix), "SANXING original: preámbulo 7F 7F 7F /"))
+            val originalHandshake = byteArrayOf(
+                0x7F, 0x7F, 0x7F,
+                '/'.code.toByte(), '?'.code.toByte(), '!'.code.toByte(),
+                0x0D, 0x0A,
+            )
+            transport.write(originalHandshake)
+            log(HexLogFrame("TX", Iec21.toHex(originalHandshake), printable(originalHandshake), "SANXING original: identificación exacta 7F 7F 7F /?!"))
         } else {
+            // Se conserva intacto el protocolo Sanxing anterior para la antena Multimarcas.
             val slash = byteArrayOf('/'.code.toByte())
+            val request = "?$cleanId!\r\n".toByteArray(Charsets.US_ASCII)
             transport.write(slash)
             log(HexLogFrame("TX", Iec21.toHex(slash), printable(slash), "SANXING anterior: prefijo de identificación /"))
+            transport.write(request)
+            log(HexLogFrame("TX", Iec21.toHex(request), printable(request), "SANXING anterior: identificación ?ID!"))
         }
-        transport.write(request)
-        log(HexLogFrame("TX", Iec21.toHex(request), printable(request), "SANXING: identificación ?ID!"))
 
         var received = ByteArray(0)
         repeat(config.retries.coerceAtLeast(1) + 5) { attempt ->
