@@ -193,15 +193,17 @@ fun MapaMedidoresScreen(
 
                             // Reanuda desde el último byte guardado. Si el servidor no admite Range,
                             // vuelve a iniciar de forma segura sin borrar el mapa operativo.
-                            for (attempt in 1..4) {
+                            for (attempt in 1..8) {
                                 var conn: HttpURLConnection? = null
                                 try {
                                     val offset = temp.takeIf { it.exists() }?.length() ?: 0L
                                     conn = (URL(MAP_URL).openConnection() as HttpURLConnection).apply {
-                                        connectTimeout = 20000
-                                        readTimeout = 90000
+                                        connectTimeout = 60000
+                                        readTimeout = 300000
                                         instanceFollowRedirects = true
                                         setRequestProperty("Accept-Encoding", "identity")
+                                        setRequestProperty("User-Agent", "MedidoresCampoEC/0.4.3")
+                                        setRequestProperty("Connection", "close")
                                         if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
                                     }
                                     conn.connect()
@@ -268,9 +270,9 @@ fun MapaMedidoresScreen(
                                     break
                                 } catch (e: Exception) {
                                     lastError = e
-                                    if (attempt < 4) {
-                                        message = "Conexión interrumpida; reanudando ($attempt/3)…"
-                                        Thread.sleep(attempt * 1000L)
+                                    if (attempt < 8) {
+                                        message = "Conexión interrumpida; conservando ${temp.length() / 1024 / 1024} MB y reanudando ($attempt/7)…"
+                                        Thread.sleep((attempt * 2000L).coerceAtMost(15000L))
                                     }
                                 } finally {
                                     conn?.disconnect()
