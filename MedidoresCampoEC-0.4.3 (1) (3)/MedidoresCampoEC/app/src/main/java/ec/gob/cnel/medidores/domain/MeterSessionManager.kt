@@ -90,7 +90,12 @@ class MeterSessionManager(
             emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Transporte abierto ($serialDescription)")))
 
             // The desktop configures the JN106 manufacturer before the meter session.
-            if (transport is Jn106Transport && expectedBrand != null && expectedBrand != BrandClassifier.Brand.UNKNOWN) {
+            val sanxingOriginalAntenna = expectedBrand == BrandClassifier.Brand.SANXING &&
+                config.baudRate == 19200 && config.dataBits == 7 && config.parity == 2 && config.stopBits == 1
+
+            // La captura del software original Sanxing no configura AT+manufacturer:
+            // inicia directamente con el preámbulo 7F y la identificación AUX.
+            if (!sanxingOriginalAntenna && transport is Jn106Transport && expectedBrand != null && expectedBrand != BrandClassifier.Brand.UNKNOWN) {
                 val manufacturerTx = ManufacturerCommand.forBrand(expectedBrand, expectedBrandReference)
                 if (manufacturerTx != null) {
                     transport.write(manufacturerTx)
@@ -396,10 +401,23 @@ class MeterSessionManager(
         require(cleanId.isNotEmpty() && cleanId.all { it.isDigit() }) {
             "SANXING requiere el número de medidor de ocho o más dígitos."
         }
-        val slash = byteArrayOf('/'.code.toByte())
-        transport.write(slash)
-        log(HexLogFrame("TX", Iec21.toHex(slash), printable(slash), "SANXING: prefijo de identificación /"))
         val request = "?$cleanId!\r\n".toByteArray(Charsets.US_ASCII)
+        val originalAntenna = config.baudRate == 19200 &&
+            config.dataBits == 7 && config.parity == 2 && config.stopBits == 1
+        if (originalAntenna) {
+            // Secuencia exacta observada en NBJN original: 7F aislado y luego
+            // 7F 7F 7F /?ID! CR LF antes de esperar /AUX...
+            val wake = byteArrayOf(0x7F)
+            transport.write(wake)
+            log(HexLogFrame("TX", Iec21.toHex(wake), printable(wake), "SANXING original: wake-up 7F"))
+            val prefix = byteArrayOf(0x7F, 0x7F, 0x7F, '/'.code.toByte())
+            transport.write(prefix)
+            log(HexLogFrame("TX", Iec21.toHex(prefix), printable(prefix), "SANXING original: preámbulo 7F 7F 7F /"))
+        } else {
+            val slash = byteArrayOf('/'.code.toByte())
+            transport.write(slash)
+            log(HexLogFrame("TX", Iec21.toHex(slash), printable(slash), "SANXING anterior: prefijo de identificación /"))
+        }
         transport.write(request)
         log(HexLogFrame("TX", Iec21.toHex(request), printable(request), "SANXING: identificación ?ID!"))
 
