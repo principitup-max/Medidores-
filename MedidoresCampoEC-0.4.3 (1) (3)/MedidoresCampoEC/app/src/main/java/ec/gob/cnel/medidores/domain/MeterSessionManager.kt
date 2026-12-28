@@ -90,7 +90,12 @@ class MeterSessionManager(
             emit(ReadSessionEvent.FrameLogged(HexLogFrame("INFO", "", "", "Transporte abierto ($serialDescription)")))
 
             // The desktop configures the JN106 manufacturer before the meter session.
-            if (transport is Jn106Transport && expectedBrand != null && expectedBrand != BrandClassifier.Brand.UNKNOWN) {
+            val sanxingOriginalAntenna = expectedBrand == BrandClassifier.Brand.SANXING &&
+                config.baudRate == 19200 && config.dataBits == 7 && config.parity == 2 && config.stopBits == 1
+
+            // La captura del software original Sanxing no configura AT+manufacturer:
+            // inicia directamente con el preámbulo 7F y la identificación AUX.
+            if (!sanxingOriginalAntenna && transport is Jn106Transport && expectedBrand != null && expectedBrand != BrandClassifier.Brand.UNKNOWN) {
                 val manufacturerTx = ManufacturerCommand.forBrand(expectedBrand, expectedBrandReference)
                 if (manufacturerTx != null) {
                     transport.write(manufacturerTx)
@@ -396,12 +401,31 @@ class MeterSessionManager(
         require(cleanId.isNotEmpty() && cleanId.all { it.isDigit() }) {
             "SANXING requiere el número de medidor de ocho o más dígitos."
         }
-        val slash = byteArrayOf('/'.code.toByte())
-        transport.write(slash)
-        log(HexLogFrame("TX", Iec21.toHex(slash), printable(slash), "SANXING: prefijo de identificación /"))
-        val request = "?$cleanId!\r\n".toByteArray(Charsets.US_ASCII)
-        transport.write(request)
-        log(HexLogFrame("TX", Iec21.toHex(request), printable(request), "SANXING: identificación ?ID!"))
+        val originalAntenna = config.baudRate == 19200 &&
+            config.dataBits == 7 && config.parity == 2 && config.stopBits == 1
+        if (originalAntenna) {
+            // Reproducción literal de la captura del programa NBJN original:
+            // TX 7F aislado; después TX 7F 7F 7F /?! CR LF en una sola escritura.
+            // La consulta original es genérica (?!), NO ?<número_de_medidor>!.
+            val wake = byteArrayOf(0x7F)
+            transport.write(wake)
+            log(HexLogFrame("TX", Iec21.toHex(wake), printable(wake), "SANXING original: wake-up 7F"))
+            val originalHandshake = byteArrayOf(
+                0x7F, 0x7F, 0x7F,
+                '/'.code.toByte(), '?'.code.toByte(), '!'.code.toByte(),
+                0x0D, 0x0A,
+            )
+            transport.write(originalHandshake)
+            log(HexLogFrame("TX", Iec21.toHex(originalHandshake), printable(originalHandshake), "SANXING original: identificación exacta 7F 7F 7F /?!"))
+        } else {
+            // Se conserva intacto el protocolo Sanxing anterior para la antena Multimarcas.
+            val slash = byteArrayOf('/'.code.toByte())
+            val request = "?$cleanId!\r\n".toByteArray(Charsets.US_ASCII)
+            transport.write(slash)
+            log(HexLogFrame("TX", Iec21.toHex(slash), printable(slash), "SANXING anterior: prefijo de identificación /"))
+            transport.write(request)
+            log(HexLogFrame("TX", Iec21.toHex(request), printable(request), "SANXING anterior: identificación ?ID!"))
+        }
 
         var received = ByteArray(0)
         repeat(config.retries.coerceAtLeast(1) + 5) { attempt ->

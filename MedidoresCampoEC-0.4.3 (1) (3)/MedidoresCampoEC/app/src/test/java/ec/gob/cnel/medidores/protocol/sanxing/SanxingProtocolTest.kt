@@ -21,6 +21,11 @@ class SanxingProtocolTest {
     }
 
     @Test
+    fun `reproduce autenticacion P2 de la captura original 7E1`() {
+        assertEquals("28246038", SanxingProtocol.encryptChallenge("41248040"))
+    }
+
+    @Test
     fun `construye P2 con SOH STX ETX y BCC XOR de la captura`() {
         val frame = SanxingProtocol.buildP2Frame("81085579")
         assertEquals(
@@ -64,7 +69,7 @@ class SanxingProtocolTest {
     }
 
     @Test
-    fun `consulta solo energia activa total con R1`() {
+    fun `consulta el objeto de energia activa total con R1`() {
         val frame = SanxingProtocol.buildReadFrame()
         assertTrue(frame.toString(Charsets.US_ASCII).contains(SanxingProtocol.QUICK_ENERGY_OBJECT))
     }

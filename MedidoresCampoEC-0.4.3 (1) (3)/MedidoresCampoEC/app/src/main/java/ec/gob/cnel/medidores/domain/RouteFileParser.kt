@@ -453,6 +453,7 @@ object RouteFileParser {
         } else 1
         require(brandIdx >= 0) { "No se encontró la columna 'Marca Medidor' en el catastro." }
         val accountIdx = if (hasHeader) column("cuentacontrato", "cuenta", "suministro", "contrato", "account") else -1
+        val installationIdx = if (hasHeader) column("instalacion", "installation", "idinstalacion") else -1
         val nameIdx = if (hasHeader) column("nombre", "nombrecliente", "cliente", "razonsocial") else -1
         val addressIdx = if (hasHeader) column("direcciondelservicio", "direccionservicio", "direccion", "domicilio") else -1
         val mruIdx = if (hasHeader) column("mru", "unidadlectura", "rutalectura") else -1
@@ -496,6 +497,9 @@ object RouteFileParser {
                 numeroSerie = rawId,
                 marcaReferencia = rawBrand,
                 cuenta = cols.getOrNull(accountIdx).orEmpty().trim(),
+                instalacion = cols.getOrNull(installationIdx).orEmpty().trim().let { value ->
+                    runCatching { java.math.BigDecimal(value.replace(",", ".")).stripTrailingZeros().toPlainString() }.getOrDefault(value)
+                },
                 nombreCliente = cols.getOrNull(nameIdx).orEmpty().trim(),
                 direccionServicio = cols.getOrNull(addressIdx).orEmpty().trim(),
                 mru = cols.getOrNull(mruIdx).orEmpty().trim(),

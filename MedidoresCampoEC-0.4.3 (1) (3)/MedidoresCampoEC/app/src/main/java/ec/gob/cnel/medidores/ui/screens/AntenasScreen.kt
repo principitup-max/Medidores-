@@ -49,7 +49,21 @@ fun AntenasScreen(
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Comunicación serial", style = MaterialTheme.typography.titleMedium)
-                    Text("Perfil inicial 19200 · 8N1. Ajusta solo si la antena lo requiere.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Text("Selecciona el perfil según la antena. Los dos protocolos Sanxing quedan disponibles; el anterior no se elimina.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Text("Perfiles Sanxing", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = serialConfig.baudRate == 19200 && serialConfig.dataBits == 8 && serialConfig.parity == 0,
+                            onClick = { onSerialConfigChange(serialConfig.copy(baudRate = 19200, dataBits = 8, parity = 0, stopBits = 1)) },
+                            label = { Text("Anterior · 8N1") },
+                        )
+                        FilterChip(
+                            selected = serialConfig.baudRate == 19200 && serialConfig.dataBits == 7 && serialConfig.parity == 2,
+                            onClick = { onSerialConfigChange(serialConfig.copy(baudRate = 19200, dataBits = 7, parity = 2, stopBits = 1)) },
+                            label = { Text("Original · 7E1") },
+                        )
+                    }
+                    Text("Otros parámetros (pruebas)", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(9600, 19200).forEach { baud ->
                             FilterChip(
@@ -61,10 +75,8 @@ fun AntenasScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
-                            SerialConfig(dataBits = 8, parity = 0) to "8N1",
                             SerialConfig(dataBits = 8, parity = 2) to "8E1",
                             SerialConfig(dataBits = 8, parity = 1) to "8O1",
-                            SerialConfig(dataBits = 7, parity = 2) to "7E1",
                         ).forEach { (profile, label) ->
                             FilterChip(
                                 selected = serialConfig.dataBits == profile.dataBits && serialConfig.parity == profile.parity,

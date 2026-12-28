@@ -26,13 +26,11 @@ import org.mapsforge.map.android.view.MapView
 import org.mapsforge.map.reader.MapFile
 import org.mapsforge.map.layer.renderer.TileRendererLayer
 import org.mapsforge.map.layer.overlay.Marker
-import android.graphics.drawable.GradientDrawable
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import kotlin.math.pow
-import android.view.MotionEvent
-import org.mapsforge.map.rendertheme.InternalRenderTheme
+import android.graphics.drawable.GradientDrawable
+import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
 import org.mapsforge.core.model.LatLong
 import java.io.File
 import java.io.FileOutputStream
@@ -73,22 +71,6 @@ private class MapMarkerState {
     var gpsMarker: Marker? = null
 }
 
-private fun mapScreenPoint(map: MapView, latitude: Double, longitude: Double): Pair<Double, Double> {
-    val zoom = map.model.mapViewPosition.zoomLevel.toInt().coerceAtLeast(0)
-    val world = map.model.displayModel.tileSize.toDouble() * 2.0.pow(zoom)
-    fun worldX(lon: Double) = (lon + 180.0) / 360.0 * world
-    fun worldY(lat: Double): Double {
-        val safe = lat.coerceIn(-85.05112878, 85.05112878)
-        val radians = Math.toRadians(safe)
-        return (1.0 - kotlin.math.ln(kotlin.math.tan(radians) + 1.0 / kotlin.math.cos(radians)) / Math.PI) / 2.0 * world
-    }
-    val center = map.model.mapViewPosition.center
-    return Pair(
-        map.width / 2.0 + worldX(longitude) - worldX(center.longitude),
-        map.height / 2.0 + worldY(latitude) - worldY(center.latitude)
-    )
-}
-
 @Composable
 fun MapaMedidoresScreen(
     meters: List<MedidorEntity>, mruSummaries: List<MruResumen>, selectedMru: String,
@@ -99,23 +81,30 @@ fun MapaMedidoresScreen(
     val context = LocalContext.current
     var selectedMrus by remember(selectedMru) { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
     val scopedMeters = remember(meters, selectedMrus, selectedPorcion) {
-        (if (selectedMrus.isEmpty()) meters else meters.filter { it.mru in selectedMrus })
-            .let { list -> if (selectedPorcion.isBlank()) list else list.filter { it.porcion.trim() == selectedPorcion.trim() } }
-    }
-    var showAllProgress by remember { mutableStateOf(false) }
-    val visibleMeters = remember(scopedMeters, operatorGps, radiusMeters, showAllProgress) {
-        if (showAllProgress) scopedMeters
-        else {
-            val here = operatorGps
-            if (here == null) emptyList()
-            else scopedMeters.filter { meter ->
-                val lat = meter.latitud
-                val lon = meter.longitud
-                lat != null && lon != null &&
-                    RouteFileParser.distanceMeters(here.latitude, here.longitude, lat, lon) <= radiusMeters
+        (if (selectedMrus.isEmpty()) meters else meters.filter { meter ->
+            val mru = meter.mru.trim()
+            val portion = meter.porcion.trim()
+            selectedMrus.any { selected ->
+                val code = selected.trim()
+                mru.equals(code, ignoreCase = true) ||
+                    mru.startsWith(code, ignoreCase = true) ||
+                    portion.equals(code, ignoreCase = true)
+            }
+        }).let { list ->
+            if (selectedPorcion.isBlank()) list
+            else {
+                val code = selectedPorcion.trim()
+                list.filter { meter ->
+                    meter.porcion.trim().equals(code, ignoreCase = true) ||
+                        meter.mru.trim().startsWith(code, ignoreCase = true)
+                }
             }
         }
     }
+    var showAllProgress by remember { mutableStateOf(false) }
+    // El radio GPS sirve para proximidad/lectura, nunca para ocultar puntos del mapa.
+    // Siempre se dibujan todos los medidores de la MRU/porción seleccionada.
+    val visibleMeters = scopedMeters
     val file = remember { File(context.filesDir, "ecuador.map") }
     var ready by remember { mutableStateOf(file.exists() && file.length() > 1_000_000L) }
     var downloading by remember { mutableStateOf(false) }
@@ -135,6 +124,8 @@ fun MapaMedidoresScreen(
 
     Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("MAPA OFFLINE · ${if (selectedMru.isBlank()) "Todas las MRU" else "MRU $selectedMru"}", style = MaterialTheme.typography.titleMedium)
+        val prologaDates = remember(meters, selectedMru) { meters.asSequence().filter { it.origen == "PROLOGA" && (selectedMru.isBlank() || it.mru == selectedMru) }.map { it.prologaFecha.take(10) }.filter { it.isNotBlank() }.distinct().sortedDescending().toList() }
+        if (prologaDates.isNotEmpty()) Text("Fecha de ruta Prologa: ${prologaDates.joinToString()}", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             OutlinedButton(onClick = { showAllProgress = !showAllProgress }) {
                 Text(if (showAllProgress) "Volver a mi radio" else "Ver avance total")
@@ -174,15 +165,17 @@ fun MapaMedidoresScreen(
 
                             // Reanuda desde el último byte guardado. Si el servidor no admite Range,
                             // vuelve a iniciar de forma segura sin borrar el mapa operativo.
-                            for (attempt in 1..4) {
+                            for (attempt in 1..8) {
                                 var conn: HttpURLConnection? = null
                                 try {
                                     val offset = temp.takeIf { it.exists() }?.length() ?: 0L
                                     conn = (URL(MAP_URL).openConnection() as HttpURLConnection).apply {
-                                        connectTimeout = 20000
-                                        readTimeout = 90000
+                                        connectTimeout = 60000
+                                        readTimeout = 300000
                                         instanceFollowRedirects = true
                                         setRequestProperty("Accept-Encoding", "identity")
+                                        setRequestProperty("User-Agent", "MedidoresCampoEC/0.4.3")
+                                        setRequestProperty("Connection", "close")
                                         if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
                                     }
                                     conn.connect()
@@ -249,9 +242,9 @@ fun MapaMedidoresScreen(
                                     break
                                 } catch (e: Exception) {
                                     lastError = e
-                                    if (attempt < 4) {
-                                        message = "Conexión interrumpida; reanudando ($attempt/3)…"
-                                        Thread.sleep(attempt * 1000L)
+                                    if (attempt < 8) {
+                                        message = "Conexión interrumpida; conservando ${temp.length() / 1024 / 1024} MB y reanudando ($attempt/7)…"
+                                        Thread.sleep((attempt * 2000L).coerceAtMost(15000L))
                                     }
                                 } finally {
                                     conn?.disconnect()
@@ -293,13 +286,17 @@ fun MapaMedidoresScreen(
                     SelectionMapView(ctx).apply {
                         val cache = AndroidUtil.createTileCache(ctx, "mapcache", model.displayModel.tileSize, 1f, model.frameBufferModel.overdrawFactor)
                         val layer = TileRendererLayer(cache, MapFile(file), model.mapViewPosition, AndroidGraphicFactory.INSTANCE)
-                        layer.setXmlRenderTheme(InternalRenderTheme.DEFAULT)
+                        layer.setXmlRenderTheme(MapsforgeThemes.DEFAULT)
                         layerManager.layers.add(layer)
-                        val center = operatorGps?.let { LatLong(it.latitude, it.longitude) }
-                            ?: valid.firstOrNull()?.let { LatLong(it.latitud!!, it.longitud!!) }
+                        // Priorizar la ruta: el GPS del operador puede estar lejos de sus medidores.
+                        val center = valid.firstOrNull()?.let { LatLong(it.latitud!!, it.longitud!!) }
+                            ?: operatorGps?.let { LatLong(it.latitude, it.longitude) }
                             ?: LatLong(0.0, -79.7)
                         setCenter(center)
                         setZoomLevel(12.toByte())
+                        // Mapsforge mantiene la rotación desactivada por defecto.
+                        // Habilitar giro con dos dedos sin perder pan ni zoom.
+                        touchGestureHandler.setRotationEnabled(true)
                         tag = MapMarkerState()
                     }
                 },
@@ -313,42 +310,8 @@ fun MapaMedidoresScreen(
                         selectedMeterIds = if (ids.all { it in selectedMeterIds }) selectedMeterIds - ids else selectedMeterIds + ids
                     }
                     state.onBoxGroup = { group -> selectedMeterIds = selectedMeterIds + group.map { it.numeroSerie } }
-                    if (map is SelectionMapView) {
-                        var downX = 0f
-                        var downY = 0f
-                        map.setOnTouchListener { _, event ->
-                            if (!state.selectionMode) {
-                                map.selectionRect = null
-                                return@setOnTouchListener false
-                            }
-                            when (event.actionMasked) {
-                                MotionEvent.ACTION_DOWN -> {
-                                    downX = event.x
-                                    downY = event.y
-                                }
-                                MotionEvent.ACTION_UP -> {
-                                    val moved = kotlin.math.hypot((event.x - downX).toDouble(), (event.y - downY).toDouble())
-                                    if (moved < 12.0) {
-                                        val nearest = state.selectableMeters.map { meter ->
-                                            val point = mapScreenPoint(map, meter.latitud!!, meter.longitud!!)
-                                            val dx = point.first - event.x
-                                            val dy = point.second - event.y
-                                            Pair(meter, dx * dx + dy * dy)
-                                        }.filter { it.second <= 42.0 * 42.0 }.minByOrNull { it.second }?.first
-                                        if (nearest != null) {
-                                            val group = state.selectableMeters.filter {
-                                                kotlin.math.abs(it.latitud!! - nearest.latitud!!) < 0.0000001 &&
-                                                    kotlin.math.abs(it.longitud!! - nearest.longitud!!) < 0.0000001
-                                            }
-                                            state.onTapGroup?.invoke(group)
-                                        }
-                                    }
-                                }
-                                MotionEvent.ACTION_CANCEL -> map.selectionRect = null
-                            }
-                            false
-                        }
-                    }
+                    // No instalar OnTouchListener: Mapsforge debe recibir todos los gestos
+                    // para desplazar, acercar y girar el mapa de forma nativa.
                     var changed = false
 
                     // Los marcadores de medidores solo se reconstruyen cuando cambia la lista.
@@ -386,8 +349,16 @@ fun MapaMedidoresScreen(
                                     layerXY: org.mapsforge.core.model.Point,
                                     tapXY: org.mapsforge.core.model.Point,
                                 ): Boolean {
-                                    if (contains(layerXY, tapXY)) {
-                                        state.onSelect?.invoke(meter)
+                                    if (kotlin.math.abs(layerXY.x - tapXY.x) <= 48.0 && kotlin.math.abs(layerXY.y - tapXY.y) <= 48.0) {
+                                        if (state.selectionMode) {
+                                            val group = state.selectableMeters.filter {
+                                                kotlin.math.abs(it.latitud!! - meter.latitud!!) < 0.0000001 &&
+                                                    kotlin.math.abs(it.longitud!! - meter.longitud!!) < 0.0000001
+                                            }
+                                            state.onTapGroup?.invoke(group)
+                                        } else {
+                                            state.onSelect?.invoke(meter)
+                                        }
                                         return true
                                     }
                                     return false

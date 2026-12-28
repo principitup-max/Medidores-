@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,6 +32,7 @@ import androidx.core.content.ContextCompat
 import ec.gob.cnel.medidores.data.AppDatabase
 import ec.gob.cnel.medidores.data.LecturaEntity
 import ec.gob.cnel.medidores.data.MedidorEntity
+import ec.gob.cnel.medidores.data.PrologaUserEntity
 import ec.gob.cnel.medidores.data.MruResumen
 import ec.gob.cnel.medidores.domain.DownloadCsv
 import ec.gob.cnel.medidores.domain.DownloadRow
@@ -45,6 +47,9 @@ import ec.gob.cnel.medidores.domain.ReadSessionEvent
 import ec.gob.cnel.medidores.domain.RouteFileParser
 import ec.gob.cnel.medidores.domain.IsuClient
 import ec.gob.cnel.medidores.domain.IsuUploadClient
+import ec.gob.cnel.medidores.domain.PrologaClient
+import ec.gob.cnel.medidores.domain.PrologaCredentialImporter
+import ec.gob.cnel.medidores.security.PrologaSecretVault
 import ec.gob.cnel.medidores.protocol.catalog.BrandProfiles
 import ec.gob.cnel.medidores.protocol.catalog.ObisCatalog
 import ec.gob.cnel.medidores.protocol.iec62056.BrandClassifier
@@ -58,6 +63,7 @@ import ec.gob.cnel.medidores.domain.MeterSessionManager
 import ec.gob.cnel.medidores.ui.screens.AntenasScreen
 import ec.gob.cnel.medidores.ui.screens.DiagnosticoScreen
 import ec.gob.cnel.medidores.ui.screens.RutaMedidoresScreen
+import ec.gob.cnel.medidores.ui.screens.PrologaUsersScreen
 import ec.gob.cnel.medidores.ui.screens.MapaMedidoresScreen
 import ec.gob.cnel.medidores.ui.screens.MapaMedidoresScreen
 import kotlinx.coroutines.CancellationException
@@ -152,6 +158,7 @@ fun MedidoresApp() {
     var selectedPorcion by remember { mutableStateOf("") }
     val routeMeters by dao.observeMedidoresPorMruYOrigen(selectedMru, activeSource).collectAsState(initial = emptyList())
     val allMeters by dao.observeMedidoresPorOrigen(activeSource).collectAsState(initial = emptyList())
+    val prologaUsers by dao.observePrologaUsers().collectAsState(initial = emptyList())
 
     // La cercanía se calcula contra cada medidor individual, no contra el centroide de la MRU.
     // La selección manual desactiva el seguimiento automático hasta volver a pulsar GPS.
@@ -175,6 +182,32 @@ fun MedidoresApp() {
         if (granted) operatorGps = LocationHelper.getBestLastKnownLocation(context)
         else batchStatusText = "Permiso de ubicación denegado. Activa el GPS y concede el permiso para buscar medidores cercanos."
     }
+    val prologaDatabaseLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null && !isImportingCatastro && !isBatchRunning) {
+            isImportingCatastro = true
+            batchStatusText = "Importando usuarios desde la base del visor Prologa…"
+            scope.launch {
+                try {
+                    val imported = withContext(Dispatchers.IO) {
+                        PrologaCredentialImporter.readUsers(context, uri)
+                    }
+                    withContext(Dispatchers.IO) {
+                        database.withTransaction {
+                            imported.forEach { dao.upsertPrologaUser(it) }
+                        }
+                    }
+                    batchStatusText = "Usuarios Prologa importados/actualizados: ${imported.size}. Las claves quedaron cifradas en este teléfono."
+                } catch (error: Exception) {
+                    batchStatusText = "No se pudieron importar los usuarios: ${error.message ?: "archivo no válido"}."
+                } finally {
+                    isImportingCatastro = false
+                }
+            }
+        }
+    }
+
     val routeFileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -244,6 +277,98 @@ fun MedidoresApp() {
         }
     }
 
+    fun importProloga(readerCode: String) {
+        if (isImportingCatastro || isBatchRunning) return
+        isImportingCatastro = true
+        batchStatusText = "Buscando credenciales Prologa para $readerCode…"
+        scope.launch {
+            var rawSaved = false
+            try {
+                val user = withContext(Dispatchers.IO) { dao.getPrologaUserByCode(readerCode.trim().uppercase()) }
+                    ?: throw IllegalStateException("No existe el usuario $readerCode. Regístralo en Ajustes → Prologa.")
+                if (!user.enabled) throw IllegalStateException("El usuario ${user.code} está desactivado en la configuración Prologa.")
+                val password = withContext(Dispatchers.IO) { PrologaSecretVault.decrypt(user.encryptedPassword) }
+                batchStatusText = "Descargando rutas y fechas Prologa de ${user.code}…"
+                val downloaded = withContext(Dispatchers.IO) { PrologaClient.download(user.code, user.cedula, password) }
+                require(downloaded.isNotEmpty()) { "Prologa no devolvió medidores." }
+                // Primero se conserva la descarga original de Prologa, sin consultar ni modificar Excel.
+                withContext(Dispatchers.IO) {
+                    database.withTransaction {
+                        dao.deleteMedidoresPorOrigen("PROLOGA")
+                        dao.upsertMedidores(downloaded)
+                    }
+                }
+                rawSaved = true
+                batchStatusText = "Descarga guardada. Cruzando instalaciones dentro de cada porción Prologa…"
+                val result = try {
+                    withContext(Dispatchers.IO) {
+                        val byPortion = downloaded.groupBy {
+                            val route = it.mru.trim()
+                            if (route.length > 3) route.dropLast(3) else route
+                        }
+                        val excelRows = byPortion.flatMap { (portion, routeMeters) ->
+                            val installations = routeMeters.map { it.instalacion.trim() }
+                                .filter { it.isNotBlank() }.distinct()
+                            if (portion.isBlank() || installations.isEmpty()) emptyList()
+                            else installations.chunked(400).flatMap { chunk ->
+                                dao.findCatastroByInstallationsInPortion(chunk, portion)
+                            }
+                        }
+                        val excelByKey = excelRows.groupBy {
+                            it.instalacion.trim() + "|" + (it.porcion.trim().ifBlank { if (it.mru.length > 3) it.mru.dropLast(3) else it.mru.trim() })
+                        }
+                        val enriched = downloaded.map { prologa ->
+                            val route = prologa.mru.trim()
+                            val portion = if (route.length > 3) route.dropLast(3) else route
+                            val installation = prologa.instalacion.trim()
+                            val matches = if (installation.isBlank() || portion.isBlank()) emptyList()
+                                else excelByKey[installation + "|" + portion].orEmpty()
+                            when {
+                                installation.isBlank() -> prologa.copy(marcaReferencia = "PENDIENTE", estadoCruce = "SIN_INSTALACION")
+                                matches.isEmpty() -> prologa.copy(marcaReferencia = "PENDIENTE", estadoCruce = "SIN_CATASTRO_EN_PORCION")
+                                matches.size > 1 -> prologa.copy(marcaReferencia = "PENDIENTE", estadoCruce = "INSTALACION_DUPLICADA_EN_PORCION")
+                                else -> {
+                                    val catastro = matches.first()
+                                    prologa.copy(
+                                        marcaReferencia = catastro.marcaReferencia,
+                                        cuenta = catastro.cuenta,
+                                        nombreCliente = catastro.nombreCliente.ifBlank { prologa.nombreCliente },
+                                        direccionServicio = catastro.direccionServicio.ifBlank { prologa.direccionServicio },
+                                        porcion = catastro.porcion.ifBlank { portion },
+                                        latitud = catastro.latitud ?: prologa.latitud,
+                                        longitud = catastro.longitud ?: prologa.longitud,
+                                        estadoCruce = "CRUZADO_EN_PORCION",
+                                    )
+                                }
+                            }
+                        }
+                        database.withTransaction { dao.upsertMedidores(enriched) }
+                        enriched
+                    }
+                } catch (lookupError: Exception) {
+                    null
+                }
+                activeSource = "PROLOGA"
+                sourcePreferences.edit().putString("active_source", "PROLOGA").putString("prologa_reader_code", user.code).apply()
+                selectedMru = ""
+                selectedPorcion = ""
+                autoFollowGps = true
+                if (result == null) {
+                    batchStatusText = "Prologa descargado: ${downloaded.size} medidores. No se pudo completar el cruce con Excel; se conserva intacta la descarga original."
+                } else {
+                    val assigned = result.count { it.estadoCruce == "CRUZADO_EN_PORCION" }
+                    val missing = result.count { it.estadoCruce == "SIN_CATASTRO_EN_PORCION" || it.estadoCruce == "SIN_INSTALACION" }
+                    val duplicates = result.count { it.estadoCruce == "INSTALACION_DUPLICADA_EN_PORCION" }
+                    batchStatusText = "Prologa: ${result.size} medidores · ${result.map { it.mru }.distinct().size} MRU · ${result.map { it.porcion }.filter { it.isNotBlank() }.distinct().size} porciones · $assigned cruzados · $missing sin coincidencia · $duplicates duplicados. Fechas de ruta conservadas."
+                }
+            } catch (error: Exception) {
+                batchStatusText = if (rawSaved) "Prologa descargado, pero ocurrió un error posterior: ${error.message ?: "error desconocido"}. La ruta descargada se conserva."
+                    else "No se pudo descargar Prologa: ${error.message ?: "error desconocido"}. Se conserva la descarga anterior."
+            } finally {
+                isImportingCatastro = false
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         val launchActivity = context as? android.app.Activity
         if (launchActivity?.intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
@@ -483,8 +608,14 @@ fun MedidoresApp() {
                             })
                             DropdownMenuItem(text = { Text("ISU") }, onClick = {
                                 activeSource = "ISU"
-                sourcePreferences.edit().putString("active_source", "ISU").apply()
-                selectedMru = ""; selectedPorcion = ""; autoFollowGps = false
+                                sourcePreferences.edit().putString("active_source", "ISU").apply()
+                                selectedMru = ""; selectedPorcion = ""; autoFollowGps = false
+                                sourceMenuExpanded = false
+                            })
+                            DropdownMenuItem(text = { Text("PROLOGA") }, onClick = {
+                                activeSource = "PROLOGA"
+                                sourcePreferences.edit().putString("active_source", "PROLOGA").apply()
+                                selectedMru = ""; selectedPorcion = ""; autoFollowGps = false
                                 sourceMenuExpanded = false
                             })
                         }
@@ -517,6 +648,11 @@ fun MedidoresApp() {
                 NavigationBarItem(
                     selected = currentTab == 4, onClick = { currentTab = 4 },
                     icon = { Icon(Icons.Default.Terminal, "HEX") }, label = { Text("HEX") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
+                )
+                NavigationBarItem(
+                    selected = currentTab == 5, onClick = { currentTab = 5 },
+                    icon = { Icon(Icons.Default.Settings, "Ajustes") }, label = { Text("Ajustes") },
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = Cyan, selectedTextColor = Cyan, indicatorColor = Color(0xFF1C4654)),
                 )
             }
@@ -555,6 +691,7 @@ fun MedidoresApp() {
                     activeSource = activeSource,
                     onRefreshGps = { autoFollowGps = true; operatorGps = LocationHelper.getBestLastKnownLocation(context) },
                     onImportIsu = { code -> importIsu(code) },
+                    onImportProloga = { code -> importProloga(code) },
                     onSendIsu = { metersToSend ->
                         if (isImportingCatastro || isBatchRunning) {
                             batchStatusText = "Espera a que termine el proceso actual."
@@ -677,6 +814,43 @@ fun MedidoresApp() {
                     frames = hexFrames,
                     onClear = { hexFrames.clear() },
                     onExportPcap = { pcapExportLauncher.launch("medidores_ec_serial_${System.currentTimeMillis()}.pcap") },
+                )
+                5 -> PrologaUsersScreen(
+                    users = prologaUsers,
+                    onSave = { code, name, cedula, password, enabled, previous ->
+                        scope.launch {
+                            runCatching {
+                                val normalized = code.trim().uppercase()
+                                val encrypted = if (password.isNotBlank()) PrologaSecretVault.encrypt(password)
+                                    else previous?.encryptedPassword.orEmpty()
+                                require(encrypted.isNotBlank()) { "Ingresa la contraseña Prologa." }
+                                if (previous != null && previous.code != normalized) dao.deletePrologaUser(previous.code)
+                                dao.upsertPrologaUser(
+                                    PrologaUserEntity(
+                                        code = normalized,
+                                        name = name.trim(),
+                                        cedula = cedula.trim(),
+                                        encryptedPassword = encrypted,
+                                        enabled = enabled,
+                                        updatedAt = System.currentTimeMillis(),
+                                    ),
+                                )
+                                batchStatusText = "Usuario Prologa $normalized guardado."
+                            }.onFailure { batchStatusText = "No se pudo guardar el usuario: ${it.message}" }
+                        }
+                    },
+                    onToggle = { user, enabled ->
+                        scope.launch { dao.upsertPrologaUser(user.copy(enabled = enabled, updatedAt = System.currentTimeMillis())) }
+                    },
+                    onDelete = { user ->
+                        scope.launch {
+                            dao.deletePrologaUser(user.code)
+                            batchStatusText = "Credenciales locales de ${user.code} eliminadas."
+                        }
+                    },
+                    onImportDatabase = {
+                        prologaDatabaseLauncher.launch(arrayOf("application/octet-stream", "application/x-sqlite3", "*/*"))
+                    },
                 )
             }
         }

@@ -63,3 +63,10 @@ jobs:
 # Rebuild after transactional catalog persistence and selector performance fixes.
 
 # Rebuild tras corregir el retorno de la respuesta SOAP ISU.
+
+# Rebuild after Prologa TLS hostname validation fix.
+
+# Rebuild after Prologa-only TLS compatibility change.
+
+# Rebuild after Prologa installation-to-cadastre reconciliation.
+# Rebuild after preserving Prologa data during Excel catastro refresh.

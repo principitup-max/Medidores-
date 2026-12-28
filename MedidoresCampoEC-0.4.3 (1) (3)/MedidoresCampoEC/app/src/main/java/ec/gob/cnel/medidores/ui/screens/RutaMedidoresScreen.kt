@@ -67,6 +67,7 @@ fun RutaMedidoresScreen(
     onRefreshGps: () -> Unit,
     onImportExcelOrCsv: () -> Unit,
     onImportIsu: (String) -> Unit,
+    onImportProloga: (String) -> Unit,
     onSendIsu: (List<MedidorEntity>) -> Unit,
     onAddManualMeter: (numero: String, marca: String, lat: Double?, lon: Double?) -> Unit,
     onUpdateMeterBrand: (MedidorEntity, String) -> Unit,
@@ -89,6 +90,8 @@ fun RutaMedidoresScreen(
     var porcionMenuExpanded by remember { mutableStateOf(false) }
     var showIsuDialog by remember { mutableStateOf(false) }
     var isuReaderCode by remember { mutableStateOf("") }
+    var showPrologaDialog by remember { mutableStateOf(false) }
+    var prologaReaderCode by remember { mutableStateOf("") }
 
     if (showIsuDialog) {
         AlertDialog(
@@ -109,6 +112,28 @@ fun RutaMedidoresScreen(
                 }, enabled = isuReaderCode.isNotBlank()) { Text("Descargar") }
             },
             dismissButton = { TextButton(onClick = { showIsuDialog = false }) { Text("Cancelar") } },
+        )
+    }
+
+    if (showPrologaDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrologaDialog = false },
+            title = { Text("Descargar Prologa") },
+            text = {
+                OutlinedTextField(
+                    value = prologaReaderCode,
+                    onValueChange = { prologaReaderCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(12) },
+                    label = { Text("Código del lector (ej. H28)") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val code = prologaReaderCode.trim()
+                    if (code.isNotBlank()) { onImportProloga(code); showPrologaDialog = false }
+                }, enabled = prologaReaderCode.isNotBlank()) { Text("Descargar") }
+            },
+            dismissButton = { TextButton(onClick = { showPrologaDialog = false }) { Text("Cancelar") } },
         )
     }
 
@@ -290,6 +315,16 @@ fun RutaMedidoresScreen(
                                 Button(onClick = { onReadRadiusBatch(targetsInRadius) }, enabled = targetsInRadius.isNotEmpty(), modifier = Modifier.weight(1f).height(42.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
                                     Text("Leer rápido (${targetsInRadius.size})", fontSize = 12.sp, maxLines = 1, softWrap = false)
                                 }
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { prologaReaderCode = ""; showPrologaDialog = true },
+                                enabled = !isBatchRunning && !isImporting,
+                                modifier = Modifier.fillMaxWidth().height(42.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                            ) {
+                                Text("Descargar Pro", fontSize = 12.sp, maxLines = 1, softWrap = false)
                             }
                         }
                         if (activeSource == "ISU") {
@@ -507,9 +542,28 @@ fun RutaMedidoresScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Text(
-                            text = "Cuenta: ${m.cuenta.ifBlank { "—" }} · MRU: ${m.mru.ifBlank { "—" }}",
+                            text = "Instalación: ${m.instalacion.ifBlank { "—" }} · Cuenta: ${m.cuenta.ifBlank { "—" }}",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        Text(
+                            text = "MRU: ${m.mru.ifBlank { "—" }} · Porción: ${m.porcion.ifBlank { "—" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (m.origen == "PROLOGA") {
+                            val crossLabel = when (m.estadoCruce) {
+                                "CRUZADO_EN_PORCION" -> "CATÁSTRO: instalación encontrada en la misma porción"
+                                "SIN_CATASTRO_EN_PORCION" -> "ALERTA: instalación no encontrada en esa porción"
+                                "INSTALACION_DUPLICADA_EN_PORCION" -> "ALERTA: instalación duplicada en esa porción"
+                                "SIN_INSTALACION" -> "ALERTA: Prologa no entregó instalación"
+                                "COINCIDE" -> "CATÁSTRO: medidor e instalación coinciden"
+                                "MEDIDOR_DIFERENTE" -> "ALERTA: medidor distinto al catastro"
+                                "SIN_CATASTRO" -> "ALERTA: instalación no está en el catastro"
+                                "INSTALACION_DUPLICADA" -> "ALERTA: instalación duplicada en el catastro"
+                                else -> "Catastro: pendiente de validar"
+                            }
+                            val crossOk = m.estadoCruce == "CRUZADO_EN_PORCION" || m.estadoCruce == "COINCIDE"
+                            Text(crossLabel, color = if (crossOk) Color(0xFF69D9A5) else Color(0xFFFFB36B), style = MaterialTheme.typography.labelSmall)
+                        }
                         if (m.direccionServicio.isNotBlank()) {
                             Text(
                                 text = "Dirección: ${m.direccionServicio}",
@@ -522,7 +576,11 @@ fun RutaMedidoresScreen(
                             fontFamily = FontFamily.Monospace,
                         )
                         Text(
-                            text = "Ref: ${m.marcaReferencia} · Detectada: ${m.marcaDetectada.ifEmpty { "—" }} · ${m.estadoLectura}",
+                            text = if (m.origen == "PROLOGA") {
+                                "Marca catastro: ${m.marcaReferencia} · Ref Prologa: ${m.marcaProloga.ifBlank { "—" }}"
+                            } else {
+                                "Ref: ${m.marcaReferencia} · Detectada: ${m.marcaDetectada.ifEmpty { "—" }}"
+                            } + " · ${m.estadoLectura}",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         var brandMenuExpanded by remember(m.numeroSerie) { mutableStateOf(false) }
