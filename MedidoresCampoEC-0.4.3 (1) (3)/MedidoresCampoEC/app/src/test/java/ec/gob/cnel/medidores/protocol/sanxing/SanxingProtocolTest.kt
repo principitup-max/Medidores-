@@ -64,7 +64,7 @@ class SanxingProtocolTest {
     }
 
     @Test
-    fun `consulta solo energia activa total con R1`() {
+    fun `consulta el objeto de energia activa total con R1`() {
         val frame = SanxingProtocol.buildReadFrame()
         assertTrue(frame.toString(Charsets.US_ASCII).contains(SanxingProtocol.QUICK_ENERGY_OBJECT))
     }
