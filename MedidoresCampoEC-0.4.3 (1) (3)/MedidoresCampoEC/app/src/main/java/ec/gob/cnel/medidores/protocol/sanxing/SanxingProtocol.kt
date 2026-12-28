@@ -8,7 +8,7 @@ package ec.gob.cnel.medidores.protocol.sanxing
  * El BCC es XOR desde el primer byte de comando (después de SOH/STX) hasta ETX.
  */
 object SanxingProtocol {
-    const val QUICK_ENERGY_OBJECT = "00010100010800FF02"
+    const val QUICK_ENERGY_OBJECT = "00030100010800FF02"
     private const val SX_PASSWORD = "22222222"
 
     data class ReadValue(
