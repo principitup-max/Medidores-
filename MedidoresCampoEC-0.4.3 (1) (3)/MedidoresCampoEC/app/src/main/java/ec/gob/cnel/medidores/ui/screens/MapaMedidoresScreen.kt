@@ -120,19 +120,9 @@ fun MapaMedidoresScreen(
         }
     }
     var showAllProgress by remember { mutableStateOf(false) }
-    val visibleMeters = remember(scopedMeters, operatorGps, radiusMeters, showAllProgress) {
-        if (showAllProgress) scopedMeters
-        else {
-            val here = operatorGps
-            if (here == null) scopedMeters
-            else scopedMeters.filter { meter ->
-                val lat = meter.latitud
-                val lon = meter.longitud
-                lat != null && lon != null &&
-                    RouteFileParser.distanceMeters(here.latitude, here.longitude, lat, lon) <= radiusMeters
-            }
-        }
-    }
+    // El radio GPS sirve para proximidad/lectura, nunca para ocultar puntos del mapa.
+    // Siempre se dibujan todos los medidores de la MRU/porción seleccionada.
+    val visibleMeters = scopedMeters
     val file = remember { File(context.filesDir, "ecuador.map") }
     var ready by remember { mutableStateOf(file.exists() && file.length() > 1_000_000L) }
     var downloading by remember { mutableStateOf(false) }
@@ -316,8 +306,9 @@ fun MapaMedidoresScreen(
                         val layer = TileRendererLayer(cache, MapFile(file), model.mapViewPosition, AndroidGraphicFactory.INSTANCE)
                         layer.setXmlRenderTheme(MapsforgeThemes.DEFAULT)
                         layerManager.layers.add(layer)
-                        val center = operatorGps?.let { LatLong(it.latitude, it.longitude) }
-                            ?: valid.firstOrNull()?.let { LatLong(it.latitud!!, it.longitud!!) }
+                        // Priorizar la ruta: el GPS del operador puede estar lejos de sus medidores.
+                        val center = valid.firstOrNull()?.let { LatLong(it.latitud!!, it.longitud!!) }
+                            ?: operatorGps?.let { LatLong(it.latitude, it.longitude) }
                             ?: LatLong(0.0, -79.7)
                         setCenter(center)
                         setZoomLevel(12.toByte())
