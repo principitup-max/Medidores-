@@ -27,11 +27,6 @@ import org.mapsforge.map.reader.MapFile
 import org.mapsforge.map.layer.renderer.TileRendererLayer
 import org.mapsforge.map.layer.overlay.Marker
 import android.graphics.drawable.GradientDrawable
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
-import kotlin.math.pow
-import android.view.MotionEvent
 import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
 import org.mapsforge.core.model.LatLong
 import java.io.File
@@ -71,22 +66,6 @@ private class MapMarkerState {
     var onBoxGroup: ((List<MedidorEntity>) -> Unit)? = null
     val meterMarkers = mutableListOf<Marker>()
     var gpsMarker: Marker? = null
-}
-
-private fun mapScreenPoint(map: MapView, latitude: Double, longitude: Double): Pair<Double, Double> {
-    val zoom = map.model.mapViewPosition.zoomLevel.toInt().coerceAtLeast(0)
-    val world = map.model.displayModel.tileSize.toDouble() * 2.0.pow(zoom)
-    fun worldX(lon: Double) = (lon + 180.0) / 360.0 * world
-    fun worldY(lat: Double): Double {
-        val safe = lat.coerceIn(-85.05112878, 85.05112878)
-        val radians = Math.toRadians(safe)
-        return (1.0 - kotlin.math.ln(kotlin.math.tan(radians) + 1.0 / kotlin.math.cos(radians)) / Math.PI) / 2.0 * world
-    }
-    val center = map.model.mapViewPosition.center
-    return Pair(
-        map.width / 2.0 + worldX(longitude) - worldX(center.longitude),
-        map.height / 2.0 + worldY(latitude) - worldY(center.latitude)
-    )
 }
 
 @Composable
@@ -328,42 +307,8 @@ fun MapaMedidoresScreen(
                         selectedMeterIds = if (ids.all { it in selectedMeterIds }) selectedMeterIds - ids else selectedMeterIds + ids
                     }
                     state.onBoxGroup = { group -> selectedMeterIds = selectedMeterIds + group.map { it.numeroSerie } }
-                    if (map is SelectionMapView) {
-                        var downX = 0f
-                        var downY = 0f
-                        map.setOnTouchListener { _, event ->
-                            if (!state.selectionMode) {
-                                map.selectionRect = null
-                                return@setOnTouchListener false
-                            }
-                            when (event.actionMasked) {
-                                MotionEvent.ACTION_DOWN -> {
-                                    downX = event.x
-                                    downY = event.y
-                                }
-                                MotionEvent.ACTION_UP -> {
-                                    val moved = kotlin.math.hypot((event.x - downX).toDouble(), (event.y - downY).toDouble())
-                                    if (moved < 12.0) {
-                                        val nearest = state.selectableMeters.map { meter ->
-                                            val point = mapScreenPoint(map, meter.latitud!!, meter.longitud!!)
-                                            val dx = point.first - event.x
-                                            val dy = point.second - event.y
-                                            Pair(meter, dx * dx + dy * dy)
-                                        }.filter { it.second <= 42.0 * 42.0 }.minByOrNull { it.second }?.first
-                                        if (nearest != null) {
-                                            val group = state.selectableMeters.filter {
-                                                kotlin.math.abs(it.latitud!! - nearest.latitud!!) < 0.0000001 &&
-                                                    kotlin.math.abs(it.longitud!! - nearest.longitud!!) < 0.0000001
-                                            }
-                                            state.onTapGroup?.invoke(group)
-                                        }
-                                    }
-                                }
-                                MotionEvent.ACTION_CANCEL -> map.selectionRect = null
-                            }
-                            false
-                        }
-                    }
+                    // No instalar OnTouchListener: Mapsforge debe recibir todos los gestos
+                    // para desplazar, acercar y girar el mapa de forma nativa.
                     var changed = false
 
                     // Los marcadores de medidores solo se reconstruyen cuando cambia la lista.
@@ -402,7 +347,15 @@ fun MapaMedidoresScreen(
                                     tapXY: org.mapsforge.core.model.Point,
                                 ): Boolean {
                                     if (kotlin.math.abs(layerXY.x - tapXY.x) <= 48.0 && kotlin.math.abs(layerXY.y - tapXY.y) <= 48.0) {
-                                        state.onSelect?.invoke(meter)
+                                        if (state.selectionMode) {
+                                            val group = state.selectableMeters.filter {
+                                                kotlin.math.abs(it.latitud!! - meter.latitud!!) < 0.0000001 &&
+                                                    kotlin.math.abs(it.longitud!! - meter.longitud!!) < 0.0000001
+                                            }
+                                            state.onTapGroup?.invoke(group)
+                                        } else {
+                                            state.onSelect?.invoke(meter)
+                                        }
                                         return true
                                     }
                                     return false
