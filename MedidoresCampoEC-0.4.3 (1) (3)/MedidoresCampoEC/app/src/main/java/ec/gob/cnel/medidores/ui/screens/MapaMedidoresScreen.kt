@@ -76,28 +76,34 @@ fun MapaMedidoresScreen(
     meters: List<MedidorEntity>, mruSummaries: List<MruResumen>, selectedMru: String,
     operatorGps: GpsPoint?, onReadMeter: (MedidorEntity) -> Unit, onRefreshGps: () -> Unit, onSelectMru: (String) -> Unit,
     isBatchRunning: Boolean, statusText: String, onReadMeters: (List<MedidorEntity>) -> Unit,
-    radiusMeters: Int, selectedPorcion: String,
+    radiusMeters: Int, selectedPorcion: String, activeSource: String,
 ) {
     val context = LocalContext.current
-    var selectedMrus by remember(selectedMru) { mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)) }
-    val scopedMeters = remember(meters, selectedMrus, selectedPorcion) {
-        (if (selectedMrus.isEmpty()) meters else meters.filter { meter ->
-            val mru = meter.mru.trim()
-            val portion = meter.porcion.trim()
-            selectedMrus.any { selected ->
-                val code = selected.trim()
-                mru.equals(code, ignoreCase = true) ||
-                    mru.startsWith(code, ignoreCase = true) ||
-                    portion.equals(code, ignoreCase = true)
+    // La selección local del mapa se reinicia al cambiar de origen (EXCEL/ISU/PROLOGA)
+    // y se sincroniza con la MRU que controla MainActivity.
+    var selectedMrus by remember(activeSource, selectedMru) {
+        mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru.trim()))
+    }
+    fun normalizeRouteCode(value: String): String =
+        value.trim().uppercase().replace(Regex("[^A-Z0-9]"), "")
+    val scopedMeters = remember(meters, selectedMrus, selectedMru, selectedPorcion) {
+        val effectiveMrus = selectedMrus.ifEmpty {
+            if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)
+        }.map(::normalizeRouteCode).filter { it.isNotBlank() }.toSet()
+        val byMru = if (effectiveMrus.isEmpty()) meters else meters.filter { meter ->
+            val mru = normalizeRouteCode(meter.mru)
+            val portion = normalizeRouteCode(meter.porcion)
+            effectiveMrus.any { code ->
+                mru == code || mru.startsWith(code) || portion == code
             }
-        }).let { list ->
-            if (selectedPorcion.isBlank()) list
-            else {
-                val code = selectedPorcion.trim()
-                list.filter { meter ->
-                    meter.porcion.trim().equals(code, ignoreCase = true) ||
-                        meter.mru.trim().startsWith(code, ignoreCase = true)
-                }
+        }
+        if (selectedPorcion.isBlank()) byMru
+        else {
+            val code = normalizeRouteCode(selectedPorcion)
+            byMru.filter { meter ->
+                val portion = normalizeRouteCode(meter.porcion)
+                val mru = normalizeRouteCode(meter.mru)
+                portion == code || mru.startsWith(code)
             }
         }
     }
