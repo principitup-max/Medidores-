@@ -80,11 +80,16 @@ fun MapaMedidoresScreen(
 ) {
     val context = LocalContext.current
     // Reiniciar la selección al cambiar el origen y sincronizarla con MainActivity.
-    var selectedMrus by remember(activeSource, selectedMru) {
+    var selectedMrus by remember(activeSource) {
         mutableStateOf(if (selectedMru.isBlank()) emptySet() else setOf(selectedMru.trim()))
     }
+    LaunchedEffect(activeSource, selectedMru) {
+        if (selectedMru.isBlank()) selectedMrus = emptySet()
+        else if (selectedMru !in selectedMrus) selectedMrus = setOf(selectedMru.trim())
+    }
+    val routeCodeRegex = remember { Regex("[^A-Z0-9]") }
     fun normalizeRouteCode(value: String): String =
-        value.trim().uppercase().replace(Regex("[^A-Z0-9]"), "")
+        value.trim().uppercase().replace(routeCodeRegex, "")
     val scopedMeters = remember(meters, selectedMrus, selectedMru, selectedPorcion) {
         val effectiveMrus = selectedMrus.ifEmpty {
             if (selectedMru.isBlank()) emptySet() else setOf(selectedMru)
@@ -112,17 +117,25 @@ fun MapaMedidoresScreen(
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("") }
-    var chosen by remember { mutableStateOf<MedidorEntity?>(null) }
+    var chosen by remember(activeSource) { mutableStateOf<MedidorEntity?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
-    var selectedMeterIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedMeterIds by remember(activeSource) { mutableStateOf<Set<String>>(emptySet()) }
     val valid = remember(visibleMeters) { visibleMeters.filter { m -> m.latitud != null && m.longitud != null && m.latitud in -90.0..90.0 && m.longitud in -180.0..180.0 && !(m.latitud == 0.0 && m.longitud == 0.0) } }
     val selectedMeters = remember(valid, selectedMeterIds) { valid.filter { it.numeroSerie in selectedMeterIds } }
-    val green = scopedMeters.count { it.estadoLectura == "LEIDO" }
-    val red = scopedMeters.count { it.estadoLectura == "ERROR" }
-    val gray = scopedMeters.size - green - red
-    val visibleGreen = visibleMeters.count { it.estadoLectura == "LEIDO" }
-    val visibleRed = visibleMeters.count { it.estadoLectura == "ERROR" }
-    val visibleGray = visibleMeters.size - visibleGreen - visibleRed
+    val (green, red, gray) = remember(scopedMeters) {
+        var read = 0
+        var error = 0
+        for (meter in scopedMeters) {
+            when (meter.estadoLectura) {
+                "LEIDO" -> read++
+                "ERROR" -> error++
+            }
+        }
+        Triple(read, error, scopedMeters.size - read - error)
+    }
+    val visibleGreen = green
+    val visibleRed = red
+    val visibleGray = gray
 
     Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text("MAPA OFFLINE · ${if (selectedMru.isBlank()) "Todas las MRU" else "MRU $selectedMru"}", style = MaterialTheme.typography.titleMedium)
