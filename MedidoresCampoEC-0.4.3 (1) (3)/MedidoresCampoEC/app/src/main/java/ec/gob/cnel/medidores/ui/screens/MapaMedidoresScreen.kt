@@ -67,7 +67,7 @@ private class MapMarkerState {
     var selectionMode: Boolean = false
     var onTapGroup: ((List<MedidorEntity>) -> Unit)? = null
     var onBoxGroup: ((List<MedidorEntity>) -> Unit)? = null
-    val meterMarkers = mutableListOf<Marker>()
+    val meterMarkers = mutableMapOf<String, Pair<MedidorEntity, Marker>>()
     var gpsMarker: Marker? = null
 }
 
@@ -332,8 +332,16 @@ fun MapaMedidoresScreen(
                     // Los marcadores de medidores solo se reconstruyen cuando cambia la lista.
                     // Una recomposición por selección/GPS ya no vuelve a dibujar miles de puntos.
                     if (state.metersRef !== valid) {
-                        state.meterMarkers.forEach { map.layerManager.layers.remove(it) }
-                        state.meterMarkers.clear()
+                        val incoming = valid.associateBy { it.numeroSerie }
+                        val obsolete = state.meterMarkers.keys.filter { id ->
+                            incoming[id] != state.meterMarkers[id]?.first
+                        }
+                        obsolete.forEach { id ->
+                            state.meterMarkers.remove(id)?.second?.let { marker ->
+                                map.layerManager.layers.remove(marker)
+                                marker.onDestroy()
+                            }
+                        }
 
                         fun markerBitmap(color: Int, size: Int = 24): org.mapsforge.core.graphics.Bitmap {
                             val drawable = GradientDrawable().apply {
@@ -346,16 +354,13 @@ fun MapaMedidoresScreen(
                             return AndroidGraphicFactory.convertToBitmap(drawable)
                         }
 
-                        val errorIcon = markerBitmap(android.graphics.Color.rgb(235, 65, 75))
-                        val pendingIcon = markerBitmap(android.graphics.Color.rgb(145, 155, 165))
-                        val readIcon = markerBitmap(android.graphics.Color.rgb(45, 190, 110))
-
                         valid.forEach { meter ->
-                            val icon = when (meter.estadoLectura) {
-                                "LEIDO" -> readIcon
-                                "ERROR" -> errorIcon
-                                else -> pendingIcon
-                            }
+                            if (state.meterMarkers.containsKey(meter.numeroSerie)) return@forEach
+                            val icon = markerBitmap(when (meter.estadoLectura) {
+                                "LEIDO" -> android.graphics.Color.rgb(45, 190, 110)
+                                "ERROR" -> android.graphics.Color.rgb(235, 65, 75)
+                                else -> android.graphics.Color.rgb(145, 155, 165)
+                            })
                             val marker = object : Marker(
                                 LatLong(meter.latitud!!, meter.longitud!!), icon, 0, 0
                             ) {
@@ -380,7 +385,7 @@ fun MapaMedidoresScreen(
                                 }
                             }
                             map.layerManager.layers.add(marker)
-                            state.meterMarkers.add(marker)
+                            state.meterMarkers[meter.numeroSerie] = meter to marker
                         }
                         state.metersRef = valid
                         changed = true
