@@ -808,6 +808,7 @@ fun MedidoresApp() {
                     statusText = batchStatusText,
                     radiusMeters = radiusMeters,
                     selectedPorcion = selectedPorcion,
+                    activeSource = activeSource,
                 )
                 3 -> ClockWritePlaceholder()
                 4 -> DiagnosticoScreen(
