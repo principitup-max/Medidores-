@@ -404,19 +404,14 @@ class MeterSessionManager(
         val originalAntenna = config.baudRate == 19200 &&
             config.dataBits == 7 && config.parity == 2 && config.stopBits == 1
         if (originalAntenna) {
-            // Reproducción literal de la captura del programa NBJN original:
-            // TX 7F aislado; después TX 7F 7F 7F /?! CR LF en una sola escritura.
-            // La consulta original es genérica (?!), NO ?<número_de_medidor>!.
+            // Captura Windows 31/12: wake-up y solicitud dirigida al medidor.
             val wake = byteArrayOf(0x7F)
             transport.write(wake)
             log(HexLogFrame("TX", Iec21.toHex(wake), printable(wake), "SANXING original: wake-up 7F"))
-            val originalHandshake = byteArrayOf(
-                0x7F, 0x7F, 0x7F,
-                '/'.code.toByte(), '?'.code.toByte(), '!'.code.toByte(),
-                0x0D, 0x0A,
-            )
+            val originalHandshake = byteArrayOf(0x7F, 0x7F, 0x7F) +
+                "/?$cleanId!\r\n".toByteArray(Charsets.US_ASCII)
             transport.write(originalHandshake)
-            log(HexLogFrame("TX", Iec21.toHex(originalHandshake), printable(originalHandshake), "SANXING original: identificación exacta 7F 7F 7F /?!"))
+            log(HexLogFrame("TX", Iec21.toHex(originalHandshake), printable(originalHandshake), "SANXING original: identificación dirigida"))
         } else {
             // Se conserva intacto el protocolo Sanxing anterior para la antena Multimarcas.
             val slash = byteArrayOf('/'.code.toByte())
@@ -447,6 +442,9 @@ class MeterSessionManager(
         config: SerialConfig,
         log: (HexLogFrame) -> Unit,
     ): SanxingProtocol.ReadValue {
+        val originalAntenna = config.baudRate == 19200 &&
+            config.dataBits == 7 && config.parity == 2 && config.stopBits == 1
+        if (originalAntenna) kotlinx.coroutines.delay(200)
         val ack = byteArrayOf(Iec21.ACK)
         transport.write(ack)
         log(HexLogFrame("TX", Iec21.toHex(ack), printable(ack), "SANXING: ACK de identificación"))
@@ -467,6 +465,7 @@ class MeterSessionManager(
         }
         val p0 = challenge ?: throw IllegalStateException("SANXING no entregó un reto P0 válido.")
         val p2 = SanxingProtocol.buildP2Frame(p0)
+        if (originalAntenna) kotlinx.coroutines.delay(200)
         transport.write(p2)
         log(HexLogFrame("TX", Iec21.toHex(p2), printable(p2), "SANXING: respuesta P2 calculada"))
 
@@ -481,6 +480,7 @@ class MeterSessionManager(
         }
         if (!authenticated) throw IllegalStateException("SANXING no confirmó la autenticación P2.")
 
+        if (originalAntenna) kotlinx.coroutines.delay(200)
         val request = SanxingProtocol.buildReadFrame()
         transport.write(request)
         log(HexLogFrame("TX", Iec21.toHex(request), printable(request), "SANXING: lectura rápida energía activa total"))
