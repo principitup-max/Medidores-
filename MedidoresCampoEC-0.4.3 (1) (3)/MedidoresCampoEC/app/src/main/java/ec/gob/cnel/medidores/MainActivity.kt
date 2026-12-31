@@ -65,7 +65,6 @@ import ec.gob.cnel.medidores.ui.screens.DiagnosticoScreen
 import ec.gob.cnel.medidores.ui.screens.RutaMedidoresScreen
 import ec.gob.cnel.medidores.ui.screens.PrologaUsersScreen
 import ec.gob.cnel.medidores.ui.screens.MapaMedidoresScreen
-import ec.gob.cnel.medidores.ui.screens.MapaMedidoresScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -157,7 +156,11 @@ fun MedidoresApp() {
     var selectedMru by remember { mutableStateOf("") }
     var selectedPorcion by remember { mutableStateOf("") }
     val routeMeters by dao.observeMedidoresPorMruYOrigen(selectedMru, activeSource).collectAsState(initial = emptyList())
-    val allMeters by dao.observeMedidoresPorOrigen(activeSource).collectAsState(initial = emptyList())
+    val mapMetersFlow = remember(dao, activeSource, currentTab) {
+        if (currentTab == 2) dao.observeMedidoresPorOrigen(activeSource)
+        else kotlinx.coroutines.flow.flowOf(emptyList<MedidorEntity>())
+    }
+    val allMeters by mapMetersFlow.collectAsState(initial = emptyList())
     val prologaUsers by dao.observePrologaUsers().collectAsState(initial = emptyList())
 
     // La cercanía se calcula contra cada medidor individual, no contra el centroide de la MRU.
@@ -211,11 +214,12 @@ fun MedidoresApp() {
     val routeFileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        if (uri != null && !isImportingCatastro) {
+        if (uri != null && !isImportingCatastro && !isBatchRunning) {
             isImportingCatastro = true
             batchStatusText = "Archivo seleccionado. Preparando importación del catastro; no cierres la aplicación."
             scope.launch {
                 var processed = 0
+                var lastProgressMs = 0L
                 try {
                     val importedCount = withContext(Dispatchers.IO) {
                         database.withTransaction {
@@ -224,8 +228,12 @@ fun MedidoresApp() {
                             val count = RouteFileParser.parseUriBatches(context, uri, uri.lastPathSegment, batchSize = 250) { batch ->
                                 dao.upsertMedidores(batch.map { it.copy(origen = "EXCEL") })
                                 processed += batch.size
-                                withContext(Dispatchers.Main) {
-                                    batchStatusText = "Importando catastro… $processed medidores procesados. No cierres la aplicación."
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (now - lastProgressMs >= 500L) {
+                                    lastProgressMs = now
+                                    withContext(Dispatchers.Main) {
+                                        batchStatusText = "Importando catastro… $processed medidores procesados. No cierres la aplicación."
+                                    }
                                 }
                             }
                             check(count > 0) { "El archivo no contiene medidores; se conserva el catastro anterior." }
@@ -254,6 +262,7 @@ fun MedidoresApp() {
         scope.launch {
             try {
                 val downloaded = withContext(Dispatchers.IO) { IsuClient.download(readerCode) }
+                require(downloaded.isNotEmpty()) { "ISU devolvió una asignación vacía; se conserva la descarga anterior." }
                 withContext(Dispatchers.IO) {
                     database.withTransaction {
                         dao.deleteMedidoresPorOrigen("ISU")
@@ -455,7 +464,7 @@ fun MedidoresApp() {
     }
 
     fun startBatchRouteRead(targets: List<MedidorEntity>) {
-        if (targets.isEmpty() || isBatchRunning) return
+        if (targets.isEmpty() || isBatchRunning || isImportingCatastro) return
         if (selectedUsb?.hasPermission != true || selectedUsb?.driver == null) {
             batchStatusText = "Primero conecta y selecciona la antena USB OTG en Antenas."
             currentTab = 0
