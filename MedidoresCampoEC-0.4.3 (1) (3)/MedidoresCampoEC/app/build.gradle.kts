@@ -68,7 +68,10 @@ dependencies {
     implementation("com.github.mapsforge.mapsforge:mapsforge-map:0.22.0")
     implementation("com.github.mapsforge.mapsforge:mapsforge-themes:0.22.0")
 
-    // MapLibre Native: motor GPU experimental independiente del mapa Mapsforge.\n    implementation("org.maplibre.gl:android-sdk:13.8.0")\n\n    // Coroutines
+    // MapLibre Native: motor GPU experimental.
+    implementation("org.maplibre.gl:android-sdk:11.8.0")
+
+    // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // USB-serial (Sección 4)
