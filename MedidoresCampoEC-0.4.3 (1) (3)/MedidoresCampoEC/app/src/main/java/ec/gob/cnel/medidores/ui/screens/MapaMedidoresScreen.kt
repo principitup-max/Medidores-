@@ -108,6 +108,7 @@ fun MapaMedidoresScreen(
             }
         }
     }
+    var gpuMap by remember { mutableStateOf(true) }
     var showAllProgress by remember { mutableStateOf(false) }
     // El radio GPS sirve para proximidad/lectura, nunca para ocultar puntos del mapa.
     // Siempre se dibujan todos los medidores de la MRU/porción seleccionada.
@@ -158,7 +159,8 @@ fun MapaMedidoresScreen(
                 (if (!showAllProgress && operatorGps == null) " · GPS no disponible: mostrando registros de la MRU" else ""),
             style = MaterialTheme.typography.bodySmall
         )
-        if (!ready) {
+        FilterChip(selected = gpuMap, onClick = { gpuMap = !gpuMap }, label = { Text(if (gpuMap) "MapLibre · puntos offline" else "Mapsforge · calles offline") })
+        if (!ready && !gpuMap) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Mapa de Ecuador — incluye toda Esmeraldas", style = MaterialTheme.typography.titleSmall)
@@ -278,7 +280,7 @@ fun MapaMedidoresScreen(
                 }
             }
         } else {
-            Text("Mapa guardado · disponible sin conexión", color = Color(0xFF39C978), style = MaterialTheme.typography.bodySmall)
+            Text(if (gpuMap) "MapLibre · puntos sin conexión (sin calles)" else "Mapa guardado · disponible sin conexión", color = Color(0xFF39C978), style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 FilterChip(
                     selected = selectionMode,
@@ -294,7 +296,14 @@ fun MapaMedidoresScreen(
             if (selectionMode) {
                 Text("Selecciona medidores tocando sus puntos. Puedes seguir moviendo y acercando el mapa normalmente.", style = MaterialTheme.typography.bodySmall)
             }
-            AndroidView(
+            if (gpuMap) {
+                GpuMeterMap(valid, operatorGps, Modifier.fillMaxWidth().weight(1f)) { group ->
+                    if (selectionMode) {
+                        val ids = group.map { it.numeroSerie }.toSet()
+                        selectedMeterIds = if (ids.all { it in selectedMeterIds }) selectedMeterIds - ids else selectedMeterIds + ids
+                    } else chosen = group.firstOrNull()
+                }
+            } else AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 factory = { ctx ->
                     AndroidGraphicFactory.createInstance(ctx.applicationContext)
@@ -436,4 +445,94 @@ fun MapaMedidoresScreen(
             if (statusText.isNotBlank()) Text(statusText, style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+@Composable
+private fun GpuMeterMap(
+    meters: List<MedidorEntity>, gps: GpsPoint?, modifier: Modifier,
+    onTap: (List<MedidorEntity>) -> Unit,
+) {
+    val context = LocalContext.current
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val currentTap by rememberUpdatedState(onTap)
+    val currentMeters by rememberUpdatedState(meters)
+    val view = remember {
+        org.maplibre.android.MapLibre.getInstance(context.applicationContext)
+        org.maplibre.android.maps.MapView(context).apply { onCreate(null) }
+    }
+    var style by remember { mutableStateOf<org.maplibre.android.maps.Style?>(null) }
+    var map by remember { mutableStateOf<org.maplibre.android.maps.MapLibreMap?>(null) }
+    DisposableEffect(view, owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> view.onStart()
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> view.onResume()
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> view.onPause()
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> view.onStop()
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        view.getMapAsync { native ->
+            map = native
+            native.setStyle(org.maplibre.android.maps.Style.Builder().fromJson(
+                """{"version":8,"sources":{},"layers":[{"id":"background","type":"background","paint":{"background-color":"#26333d"}}]}"""
+            )) { loaded ->
+                loaded.addSource(org.maplibre.android.style.sources.GeoJsonSource("meters"))
+                loaded.addSource(org.maplibre.android.style.sources.GeoJsonSource("gps"))
+                loaded.addLayer(org.maplibre.android.style.layers.CircleLayer("meter-points", "meters").withProperties(
+                    org.maplibre.android.style.layers.PropertyFactory.circleRadius(6f),
+                    org.maplibre.android.style.layers.PropertyFactory.circleColor(org.maplibre.android.style.expressions.Expression.get("color")),
+                    org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth(1f),
+                    org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor("#ffffff")
+                ))
+                loaded.addLayer(org.maplibre.android.style.layers.CircleLayer("gps-point", "gps").withProperties(
+                    org.maplibre.android.style.layers.PropertyFactory.circleRadius(9f),
+                    org.maplibre.android.style.layers.PropertyFactory.circleColor("#298aff")
+                ))
+                style = loaded
+            }
+            native.addOnMapClickListener { location ->
+                val hits = native.queryRenderedFeatures(native.projection.toScreenLocation(location), "meter-points")
+                val ids = hits.mapNotNull { it.getStringProperty("serial") }.toSet()
+                val group = currentMeters.filter { it.numeroSerie in ids }
+                if (group.isNotEmpty()) currentTap(group)
+                group.isNotEmpty()
+            }
+        }
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            if (owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) view.onPause()
+            if (owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) view.onStop()
+            view.onDestroy()
+        }
+    }
+    val features = remember(meters) {
+        meters.map { meter ->
+            org.maplibre.geojson.Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(meter.longitud!!, meter.latitud!!)).apply {
+                addStringProperty("serial", meter.numeroSerie)
+                addStringProperty("color", when (meter.estadoLectura) {
+                    "LEIDO" -> "#2dbe6e"
+                    "ERROR" -> "#eb414b"
+                    else -> "#ffffff"
+                })
+            }
+        }
+    }
+    LaunchedEffect(style, features) {
+        style?.getSourceAs<org.maplibre.android.style.sources.GeoJsonSource>("meters")
+            ?.setGeoJson(org.maplibre.geojson.FeatureCollection.fromFeatures(features))
+    }
+    LaunchedEffect(style, gps) {
+        val points = gps?.let { listOf(org.maplibre.geojson.Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(it.longitude, it.latitude))) }.orEmpty()
+        style?.getSourceAs<org.maplibre.android.style.sources.GeoJsonSource>("gps")
+            ?.setGeoJson(org.maplibre.geojson.FeatureCollection.fromFeatures(points))
+    }
+    val first = meters.firstOrNull()
+    LaunchedEffect(map, first?.mru) {
+        map?.cameraPosition = org.maplibre.android.camera.CameraPosition.Builder()
+            .target(org.maplibre.android.geometry.LatLng(first?.latitud ?: gps?.latitude ?: 0.0, first?.longitud ?: gps?.longitude ?: -79.7))
+            .zoom(14.0).build()
+    }
+    AndroidView(factory = { view }, modifier = modifier)
 }
